@@ -36,12 +36,12 @@ import java.util.Locale
 internal enum class NextDoArea(val subtitle:String) {
     HOME("DASHBOARD"), WORK("PROFESSIONALE"), PERSONAL("PERSONALE"), TRIPS("PERSONALE · VIAGGI"), SETTINGS("IMPOSTAZIONI")
 }
-private val ShellPanel=Color(0xFF172B3D)
-private val ShellMuted=Color(0xFFADC1D2)
-private val ShellWhite=Color(0xFFF3F8FC)
-private val WorkBlue=Color(0xFF83B6FF)
-private val PrivateTeal=Color(0xFF69E0D2)
-private val ShellSand=Color(0xFFFFD49A)
+private val ShellPanel:Color @Composable get()=MaterialTheme.colorScheme.surface
+private val ShellMuted:Color @Composable get()=MaterialTheme.colorScheme.onSurfaceVariant
+private val ShellWhite:Color @Composable get()=MaterialTheme.colorScheme.onSurface
+private val WorkBlue:Color @Composable get()=if(MaterialTheme.colorScheme.primary==Color(0xFF68C9BC)) Color(0xFF68C9BC) else Color(0xFF83B6FF)
+private val PrivateTeal:Color @Composable get()=MaterialTheme.colorScheme.primary
+private val ShellSand:Color @Composable get()=MaterialTheme.colorScheme.secondary
 
 @Composable
 internal fun NextDoNavigation(area:NextDoArea,enabled:Boolean,open:(NextDoArea)->Unit) {
@@ -144,8 +144,8 @@ internal fun PersonalLanding(enabled:Boolean,appearance:JSONObject?,connected:Bo
     val background=appearance?.optString("background","gradient")?:"gradient"
     val light=theme=="light"
     val accent=when(palette){"forest"->Color(0xFF9EE0A3);"sunset"->Color(0xFFFFD49A);"lavender"->Color(0xFFCBBaff);else->PrivateTeal}
-    val start=when(palette){"forest"->Color(0xFF183F37);"sunset"->Color(0xFF663A55);"lavender"->Color(0xFF39376D);else->Color(0xFF163651)}
-    val end=when(palette){"forest"->Color(0xFF44784B);"sunset"->Color(0xFFB26B45);"lavender"->Color(0xFF7463A7);else->Color(0xFF176E71)}
+    val start=when(palette){"forest"->Color(0xFF183F37);"sunset"->Color(0xFF663A55);"lavender"->Color(0xFF39376D);else->if(PrivateTeal==Color(0xFF68C9BC)) Color(0xFF243B38) else Color(0xFF163651)}
+    val end=when(palette){"forest"->Color(0xFF44784B);"sunset"->Color(0xFFB26B45);"lavender"->Color(0xFF7463A7);else->if(PrivateTeal==Color(0xFF68C9BC)) Color(0xFF42645C) else Color(0xFF176E71)}
     val cardColor=if(light)Color.White else ShellPanel
     val textColor=if(light)Color(0xFF172B3D) else ShellWhite
     val muted=if(light)Color(0xFF475569) else ShellMuted
