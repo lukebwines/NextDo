@@ -60,3 +60,53 @@ def test_weather_icons():
  assert weather._icon(95)=="storm"
  assert weather._icon(71)=="snow"
  assert weather._icon(None)=="unknown"
+
+
+def test_weather_preference_shared_web_mobile_and_private(tmp_path):
+ from test_workspace import init,create_user,sign_in
+ c,h=init(tmp_path)
+ p="/api/personal"
+ m="/api/mobile/v1"
+ assert c.post(p+"/unlock",headers=h,json={"pin":"123456","confirm":"123456"}).status_code==200
+ trip=c.post(p+"/trips",headers=h,json={"title":"Synthetic weather trip","start":"2027-01-01","end":"2027-01-03"})
+ assert trip.status_code==200,trip.text
+ tid=trip.json()["id"]
+ url=p+"/trips/"+tid+"/weather-preference"
+ mobile=m+"/trips/"+tid+"/weather-preference"
+ place={"label":"Synthetic city","latitude":12.345,"longitude":34.567}
+ before=c.get(p+"/trips/"+tid).json()
+ assert c.get(url).json()=={"selected":None,"places":[]}
+ response=c.post(url,headers=h,json=place)
+ assert response.status_code==200,response.text
+ code=c.post(p+"/mobile/pair",headers=h).json()["code"]
+ device=c.post(m+"/pair",json={"code":code}).json()["device_token"]
+ session=c.post(m+"/unlock",headers={"Authorization":"Bearer "+device},json={"pin":"123456"}).json()["session_token"]
+ auth={"Authorization":"Bearer "+session}
+ assert c.get(mobile,headers=auth).json()==response.json()
+ assert c.get(mobile).status_code==401
+ updated=c.post(mobile,headers=auth,json={"label":"Second synthetic city","latitude":13,"longitude":35})
+ assert updated.status_code==200,updated.text
+ assert c.get(url).json()==updated.json()
+ assert len(updated.json()["places"])==2
+ assert c.get(p+"/trips/"+tid).json()==before
+ assert c.post(p+"/lock",headers=h).status_code==200
+ assert c.get(url).status_code==423
+ create_user(c,h,"other");sign_in(c,h,"other")
+ assert c.post(p+"/unlock",headers=h,json={"pin":"654321","confirm":"654321"}).status_code==200
+ assert c.get(url).status_code==404
+ assert c.post(url,headers=h,json=place).status_code==404
+ c.close()
+
+def test_forecast_cache_preserves_original_timestamp(monkeypatch):
+ calls=[]
+ def fake(url,**kwargs):
+  calls.append(url)
+  return {"current":{"weather_code":0,"is_day":0},"daily":{"time":["2026-01-01"],"weather_code":[61]}}
+ monkeypatch.setattr(weather,"json_fetch",fake)
+ body={"latitude":-12.31,"longitude":41.29}
+ a=weather.forecast(body)
+ b=weather.forecast(body)
+ assert len(calls)==1
+ assert a["cached"] is False and b["cached"] is True
+ assert a["updated_at"]==b["updated_at"]
+ assert b["current"]["icon"]=="moon"
