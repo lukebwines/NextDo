@@ -185,6 +185,16 @@ internal fun EleganceWorkProgress(agenda:WorkAgenda,open:(String)->Unit,enabled:
                 LinearProgressIndicator(progress={count.toFloat()/total.coerceAtLeast(1)},modifier=Modifier.fillMaxWidth(),color=scheme.primary)
             }
             Text("Solo impegni aperti ricevuti dal server.",fontSize=12.sp,color=scheme.onSurfaceVariant)
+            HorizontalDivider()
+            Text("Avanzamento progetti",fontWeight=FontWeight.Bold)
+            val projects=agenda.projects
+            if(projects==null)Text("Riepilogo progetti non disponibile: aggiorna NextDo Web.",fontSize=12.sp,color=scheme.onSurfaceVariant)
+            else if(projects.isEmpty())Text("Nessun progetto attivo accessibile.",fontSize=12.sp,color=scheme.onSurfaceVariant)
+            else for(p in projects){
+                Text(p.title,fontWeight=FontWeight.SemiBold,fontSize=13.sp)
+                Text(if(p.total>0) p.done.toString()+" / "+p.total+" completate" else "Nessuna attività",fontSize=12.sp,color=scheme.onSurfaceVariant)
+                if(p.total>0)LinearProgressIndicator(progress={ (p.done.toFloat()/p.total).coerceIn(0f,1f) },modifier=Modifier.fillMaxWidth(),color=scheme.primary)
+            }
             TextButton(onClick={open("all")},enabled=enabled){Text("Apri agenda")}
         }
     }
