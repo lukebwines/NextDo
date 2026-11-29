@@ -1316,6 +1316,7 @@ class MainActivity : ComponentActivity() {
     @Composable private fun Home(t: TripPackage) {
         Hero(t)
         if(eleganceStyle) {
+            EleganceCountdown(t)
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
                 Metric(t.days.size.toString(),"Itinerario",Modifier.weight(1f)){section="Oggi"}
                 Metric(t.bookings.size.toString(),"Prenotazioni",Modifier.weight(1f)){section="Prenota"}
@@ -1325,8 +1326,10 @@ class MainActivity : ComponentActivity() {
                 Metric("Budget","Spese di viaggio",Modifier.weight(1f)){section="Budget"}
             }
         }
-        TravelWeatherCard(t,connection?.str("url"),session,offline){launchExternal("https://open-meteo.com/")}
-        TravelCard("Budget e spese",t.manifest.optJSONObject("budget")?.let{it.str("currency")+" "+it.str("amount")} ?: "Organizza spese previste e pagate"){
+        if(eleganceStyle){
+            EleganceBudget(t){section="Budget"}
+            EleganceTimeline(t){day->selectedDay=day;section="Oggi"}
+        }else TravelCard("Budget e spese",t.manifest.optJSONObject("budget")?.let{it.str("currency")+" "+it.str("amount")} ?: "Organizza spese previste e pagate"){
             Action("Apri budget"){section="Budget"}
         }
         val policies=t.bookings.filter{b->bookingModel(b,t.templates).id=="insurance"||((b.str("kind").isBlank()||b.str("kind")=="other")&&inferBookingKind("",b.str("type"),emptyList())=="insurance")}
@@ -1359,6 +1362,7 @@ class MainActivity : ComponentActivity() {
                 Metric(documentMap(t).size.toString(),"PDF",Modifier.weight(1f)){section="PDF"}
             }
         }
+        TravelWeatherCard(t,connection?.str("url"),session,offline){launchExternal("https://open-meteo.com/")}
         val next=t.days.firstOrNull{it.str("date")==selectedDay}
         TravelCard("La prossima tappa",next?.let { listOf(ItalianDateTime.date(it.str("date")),it.str("place"),it.str("headline")).filter{v->v.isNotBlank()}.joinToString(" · ") } ?: "Programma da definire") {
             Action("Vai all’itinerario") { section="Oggi" }
