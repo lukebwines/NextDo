@@ -239,6 +239,9 @@ function dashboard(main){
  for(const [kind,label,icon] of [['task','Nuova attività','list'],['appointment','Nuovo appuntamento','calendar'],['note','Nuova nota','note']])actionsCard.append(el('button',{type:'button',class:'quick-link',onclick:()=>taskForm(null,kind)},[ico(icon),node('span','',label),ico('chevron')]));
  actionsCard.append(extract);
  const board=el('div',{class:'bento-grid'},[left,miniCalendar(pending),el('div',{class:'bento-stack bento-side'},[actionsCard,quick,dashboardPanel('Senza data','list',undated,()=>agendaOpen('undated'),'Nessuna attività senza data','bento-undated')])]);
+ const progress=el('section',{class:'card elegance-extra elegance-work-progress'},[node('h2','','Stato delle attività'),el('div',{class:'elegance-progress-grid'},[['Da fare',pending.filter(t=>t.status==='todo').length],['In corso',pending.filter(t=>t.status==='doing').length],['In attesa',pending.filter(t=>t.status==='waiting').length],['Da verificare',pending.filter(t=>t.status==='review').length]].map(([label,n])=>el('div',{},[node('span','sub',label),node('strong','',String(n)),el('progress',{value:String(n),max:String(Math.max(1,pending.length)),'aria-label':label})]))),toolbarProgress()]);
+ function toolbarProgress(){return el('div',{class:'toolbar'},[btn(NextDoArchive.periodTitle(S.archiveSummary.period)+': '+S.archiveSummary.recent,()=>NextDoArchive.open(S.archiveSummary.period,'agenda'),'small'),btn('Avanzamenti progetti',()=>changeView('project-progress'),'small')])}
+ main.append(progress);
  main.append(board,dashboardPanel('Prossime scadenze e impegni','calendar',later,()=>agendaOpen('future'),'Nessun altro impegno programmato','bento-later'));
  const footer=el('div',{class:'dashboard-footer'},[btn('Tutte le attività · '+pending.length,()=>agendaOpen(),'small'),btn('Urgenti · '+pending.filter(t=>agendaMatch(t,'urgent')).length,()=>agendaOpen('urgent'),'small')]);main.append(footer)
 }
