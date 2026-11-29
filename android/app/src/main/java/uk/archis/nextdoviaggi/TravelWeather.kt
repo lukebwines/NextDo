@@ -3,8 +3,7 @@ package uk.archis.nextdoviaggi
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -154,7 +153,7 @@ internal fun TravelWeatherCard(trip: TripPackage, base: String?, token: String, 
                     IconButton(onClick={editing=!editing},enabled=!busy){Icon(Icons.Filled.Settings,contentDescription="Impostazioni meteo",modifier=Modifier.size(18.dp))}
                 }
             }
-            TextButton(onClick=openSource,contentPadding=PaddingValues(0.dp),modifier=Modifier.heightIn(min=24.dp)){Text("Open-Meteo · CC BY 4.0",fontSize=10.sp)}
+            Text("Open-Meteo · CC BY 4.0",modifier=Modifier.clickable(onClick=openSource).padding(vertical=2.dp),fontSize=10.sp,color=scheme.onSurfaceVariant)
         }
     }
 }

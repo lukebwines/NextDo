@@ -70,6 +70,14 @@ def main():
    check(client.post('/api/tasks',headers=headers,json={
     'title':'Dashboard '+label+' synthetic','kind':'task','scope':'personal',
     'due_at':(date.today()+timedelta(days=offset)).isoformat()}))
+  check(client.post('/api/personal/unlock',headers=headers,json={'pin':'123456','confirm':'123456'}))
+  trip_start=date.today()+timedelta(days=1)
+  trip_end=trip_start+timedelta(days=8)
+  weather_trip=check(client.post('/api/personal/trips',headers=headers,json={
+   'title':'Synthetic weather compact','start':trip_start.isoformat(),'end':trip_end.isoformat()}))
+  place={'label':'Synthetic city, Test region','latitude':12.34,'longitude':34.56}
+  check(client.post('/api/personal/trips/'+weather_trip['id']+'/weather-preference',headers=headers,json=place))
+  check(client.post('/api/personal/lock',headers=headers))
   with socket.socket() as sock:
    sock.bind(('127.0.0.1',0)); port=sock.getsockname()[1]
   base=f'http://127.0.0.1:{port}/'
@@ -179,6 +187,39 @@ def main():
      dashboard_page.locator('.settings-link',has_text='App Android').click()
      dashboard_page.get_by_role('button',name='Dispositivi e associazione').wait_for()
      dashboard_page.close()
+     weather_page=browser.new_page(viewport={'width':1365,'height':930})
+     weather_page.route('**/api/personal/weather/forecast',lambda route:route.fulfill(json={
+      'source':'Open-Meteo','updated_at':'2027-01-01T10:00:00Z',
+      'current':{'temperature':13,'icon':'cloud-sun','condition':'Parzialmente nuvoloso','time':'2027-01-01T02:00'},
+      'days':[{'date':(trip_start+timedelta(days=i)).isoformat(),'min':11,'max':19,'rain':25,'icon':'rain','condition':'Pioggia'} for i in range(9)]
+     }))
+     weather_page.goto(base,wait_until='networkidle')
+     weather_page.locator('input[name="username"]').fill('admin')
+     weather_page.locator('input[name="password"]').fill('synthetic admin password 123')
+     weather_page.get_by_role('button',name='Accedi').click()
+     weather_page.get_by_role('button',name='Area personale',exact=True).click()
+     weather_page.locator('input[name="pin"]').fill('123456')
+     weather_page.get_by_role('button',name='Sblocca',exact=True).click()
+     weather_page.get_by_role('button',name='Apri Viaggi',exact=True).click()
+     weather_page.get_by_role('button',name='Apri viaggio Synthetic weather compact',exact=True).click()
+     card=weather_page.locator('.weather-widget')
+     card.locator('.weather-temperature',has_text='13°C').wait_for()
+     assert card.locator('.weather-compact-day').count()==5
+     assert not card.locator('.weather-search-panel').is_visible()
+     assert not card.locator('.weather-full-content').is_visible()
+     assert card.bounding_box()['height']<=210
+     card.get_by_text('Previsioni complete',exact=True).click()
+     assert card.locator('.weather-full-content').is_visible()
+     assert card.locator('.weather-full-content .weather-day').count()==9
+     card.get_by_text('Previsioni complete',exact=True).click()
+     assert not card.locator('.weather-full-content').is_visible()
+     card.get_by_role('button',name='Impostazioni meteo').click()
+     assert card.locator('input[name="weather-city"]').is_visible()
+     card.get_by_role('button',name='Impostazioni meteo').click()
+     assert not card.locator('input[name="weather-city"]').is_visible()
+     weather_page.set_viewport_size({'width':390,'height':844})
+     assert weather_page.evaluate('document.documentElement.scrollWidth <= window.innerWidth+1')
+     weather_page.close()
      page=browser.new_page(viewport={'width':1365,'height':930})
      page.goto(base,wait_until='networkidle')
      page.locator('input[name="username"]').fill('alice')
