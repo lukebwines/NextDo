@@ -797,7 +797,7 @@ const NextDoPersonal=(()=>{
  function plannedTimeline(m){
   const today=localDay(),entries=m.days.slice().sort((a,b)=>a.date.localeCompare(b.date));
   const upcoming=entries.filter(d=>d.date>=today),visible=(upcoming.length?upcoming:entries).slice(0,5);
-  return card('Timeline del viaggio',...(visible.length?visible.map(d=>el('button',{class:'elegance-timeline-row',type:'button',onclick:()=>{selected=d.date;switchTab('giornata')}},[node('span','timeline-date',dayFmt(d.date)),el('div',{},[node('strong','',[d.place,d.headline].filter(Boolean).join(' · ')||'Programma da definire')]),ico('chevron')])):[paragraph('Itinerario non ancora definito.')]),btn('Tutte le giornate',()=>switchTab('giornata'),'small'));
+  return card('Timeline del viaggio',...(visible.length?visible.map(d=>el('button',{class:'elegance-timeline-row',type:'button',onclick:()=>{selected=d.date;switchTab('giornata')}},[node('span','timeline-date',dayFmt(d.date)),el('div',{},[node('strong','',[d.place,d.headline].filter(Boolean).join(' · ')||'Programma da definire'),...(m.bookings||[]).filter(b=>String(b.date||'').slice(0,10)===d.date).map(b=>node('p','sub',[b.type,b.title].filter(Boolean).join(' · ')))]),ico('chevron')])):[paragraph('Itinerario non ancora definito.')]),btn('Tutte le giornate',()=>switchTab('giornata'),'small'),btn('Tutte le prenotazioni',()=>switchTab('prenotazioni'),'small'));
  }
  function weatherCard(m){
   const token=generation,id=m.trip.id;
