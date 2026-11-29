@@ -130,3 +130,51 @@ button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible,s
 .bento-overdue .card-head>.ico{color:var(--red)}
 .bento-undated .dash-task-row,.bento-side .dash-task-row{padding:8px 6px}.bento-side .dash-task-title{flex-basis:120px}.bento-side .date-tile{width:40px}.bento-side .dash-task-meta{display:flex}.bento-side .dash-task-title>.ico{display:none}.bento-side .dash-task-name{font-size:13px}
 @media(min-width:1251px) and (max-width:1500px){.bento-grid{grid-template-columns:minmax(300px,1.5fr) minmax(245px,1.1fr) minmax(218px,.85fr);gap:12px}.bento-panel{padding:13px}.bento-metrics{gap:8px}.bento-metrics .metric{padding:10px 8px;grid-template-columns:32px 1fr;gap:5px}.bento-metrics .metric .metric-icon{width:32px;height:32px}.mini-day{min-height:39px}.bento-panel .card-head h2{font-size:16px}}
+
+/* Elegance Dynamic preview — dark-mode visual layer only.
+   Light mode, personal custom palettes, data and navigation remain unchanged. */
+body:not(.light){
+  --bg:#101619;--panel:#20282b;--panel2:#283335;--stroke:#364343;
+  --ink:#f6f2e9;--muted:#b7c3c1;--blue:#68c9bc;--red:#ff788a;
+  --amber:#ffc061;--green:#73d5ad;--purple:#b99dff;
+  --nd-soft:#151e20;--nd-hover:#2b3d3c;--nd-shadow:0 8px 22px #00000030;
+}
+body:not(.light) .app{background:radial-gradient(ellipse at 48% 0%,#263b38 0%,transparent 42%),var(--bg)}
+body:not(.light) .sidebar{background:linear-gradient(155deg,#202a2c,#111719 80%);border-color:var(--stroke)}
+body:not(.light) .sidebar .nav{color:var(--muted)}
+body:not(.light) .sidebar .nav:hover{background:var(--nd-hover);color:var(--ink)}
+body:not(.light) .sidebar .nav.active{background:linear-gradient(95deg,#315b56,#23403d);box-shadow:inset 0 0 0 1px #578b83;color:var(--ink)}
+body:not(.light) .logo .brandmark{background:#243e3b;border-color:#416660;color:var(--blue);box-shadow:none}
+body:not(.light) .logo .name,body:not(.light) .global-search input{color:var(--ink)}
+body:not(.light) .logo .brand-sub,body:not(.light) .global-search .ico,body:not(.light) .sidebar-labels-heading{color:var(--muted)}
+body:not(.light) .sidebar-labels,body:not(.light) .sidebar .bottom{border-color:var(--stroke)}
+body:not(.light) .card,body:not(.light) .dashboard-page .card,body:not(.light) .stat{border-radius:18px;background:linear-gradient(145deg,#242d2f,var(--panel))}
+body:not(.light) .card-head .ico,body:not(.light) .btn.textlink,body:not(.light) .extract-action>.ico:first-child{color:var(--blue)}
+body:not(.light) .btn.primary{background:var(--blue);border-color:var(--blue);color:#101619}
+body:not(.light) .iconbutton,body:not(.light) .modal,body:not(.light) .checkboxes{background:var(--panel);color:var(--ink);border-color:var(--stroke)}
+body:not(.light) .iconbutton:hover{background:var(--nd-hover);color:var(--ink)}
+body:not(.light) .metric{border-radius:17px}
+body:not(.light) .metric:focus-visible{outline-color:var(--blue)}
+body:not(.light) .metric:hover{border-color:var(--blue)}
+body:not(.light) .dash-task-row{background:var(--nd-soft);border-color:var(--stroke);border-left-color:var(--blue)}
+body:not(.light) .dash-task-row.critical,body:not(.light) .dash-task-row.overdue{border-left-color:var(--red)}
+body:not(.light) .dash-task-row.high,body:not(.light) .dash-task-row.deadline,body:not(.light) .dash-task-row.review{border-left-color:var(--amber)}
+body:not(.light) .dash-task-row.low{border-left-color:var(--green)}
+body:not(.light) .dash-task-row input[type=checkbox]{accent-color:var(--blue)}
+body:not(.light) .dash-task-title,body:not(.light) .week-day,body:not(.light) .legend-row{color:var(--ink)}
+body:not(.light) .dash-due,body:not(.light) .donut-label{color:var(--muted)}
+body:not(.light) .bento-list .dash-due{color:var(--kind)}
+body:not(.light) .donut:before{background:var(--panel)}
+body:not(.light) .week-day,body:not(.light) .day{background:var(--panel2);border-color:var(--stroke)}
+body:not(.light) .week-day.today,body:not(.light) .mini-day.today{background:var(--blue);border-color:var(--blue);color:#101619}
+body:not(.light) .personal-hub-card.is-available:not(.personal-custom-shell *){background:linear-gradient(145deg,#242d2f,#263b38);border-color:#578b83}
+body:not(.light) .travel-library-hero{background:radial-gradient(ellipse at 93% 15%,#4c807466,transparent 54%),linear-gradient(120deg,#20282b,#315b56)}
+body:not(.light) .travel-library-art{background:linear-gradient(125deg,#263b38,#3c635c)}
+body:not(.light) .travel-library-hero-side{background:#10161988}
+body:not(.light) .personal-custom-shell:not([data-theme=light]){--personal-card:#20282b;--personal-text:#f6f2e9;--personal-muted:#b7c3c1;--personal-line:#465451}
+body:not(.light) .personal-custom-shell:not([data-theme=light]):not([data-palette=forest]):not([data-palette=sunset]):not([data-palette=lavender]){--personal-accent:#68c9bc;--personal-hero-start:#243b38;--personal-hero-end:#42645c}
+body:not(.light) .travel-library-card,body:not(.light) .metric{transition:transform .16s ease,border-color .16s ease,box-shadow .16s ease}
+@media(prefers-reduced-motion:reduce){
+ body:not(.light) .metric,body:not(.light) .travel-library-card{transition:none}
+ body:not(.light) .metric:hover,body:not(.light) .travel-library-card:hover{transform:none}
+}
