@@ -188,6 +188,21 @@ const NextDoPersonal=(()=>{
     busy=true;try{const data=new FormData();data.append('file',file.files[0]);data.append('confirm',confirmation.value);await api('/backup/import',{method:'POST',body:data});location.reload()}catch(e){report(e)}finally{busy=false}
    },'small'));
   }
+  function personalCalendar(){
+   let month=new Date(),selectedDate=localDay();
+   const panel=el('section',{class:'elegance-extra personal-appearance-details'}),activeItems=(items||[]).filter(x=>x.status!=='done'&&x.due_at);
+   function draw(){
+    const matching=activeItems.filter(x=>String(x.due_at).slice(0,10)===selectedDate);
+    const grid=el('div',{class:'mini-month'},['Lun','Mar','Mer','Gio','Ven','Sab','Dom'].map(w=>node('span','mini-weekday',w)));
+    for(const d of monthDays(month)){
+     const date=localDay(d),events=activeItems.filter(x=>String(x.due_at).slice(0,10)===date);
+     grid.append(el('button',{type:'button',class:'mini-day '+(d.getMonth()!==month.getMonth()?'outside ':'')+(date===localDay()?'today ':'')+(date===selectedDate?'selected-day ':'')+(events.length?'has-events':''),'aria-label':date+': '+events.length+' impegni','aria-pressed':String(date===selectedDate),onclick:()=>{selectedDate=date;month=new Date(d.getFullYear(),d.getMonth(),1);draw()}},[node('span','',String(d.getDate())),el('span',{class:'mini-dots'},[...new Set(events.map(x=>x.status==='review'?'review':x.kind==='deadline'?'deadline':'appointment'))].map(k=>el('span',{class:'mini-dot '+k})))]));
+    }
+    const change=n=>{month=new Date(month.getFullYear(),month.getMonth()+n,1);draw()};
+    panel.replaceChildren(el('div',{class:'card-head'},[node('h2','',month.toLocaleDateString('it-IT',{month:'long',year:'numeric'})),btn('‹',()=>change(-1),'small'),btn('›',()=>change(1),'small')]),grid,node('p','sub',dayFmt(selectedDate)),...matching.map(x=>el('button',{class:'personal-item-row',type:'button',onclick:()=>editItem(x.kind,x)},[node('strong','',x.title),node('span','sub',fmt(x.due_at))])),...(!matching.length?[paragraph('Nessun impegno aperto per questa giornata.')]:[]));
+   }
+   draw();return panel;
+  }
   const selectedKind=kinds.find(x=>x[0]===section);
   if(selectedKind){
    agenda.append(toolbar(btn('← Area personale',()=>{section='home';render(main)},'small'),btn('+ Nuovo',()=>editItem(section),'primary'),btn('Aggiorna',()=>render(main),'small')));
@@ -206,6 +221,7 @@ const NextDoPersonal=(()=>{
   }else{
    shell.append(hero,settings,securitySettings,grid,toolbar(btn('Sposta / riclassifica impegni',transfers,'small'),btn('Backup protetto',protectedBackup,'small')));
    if(items){
+    shell.append(personalCalendar());
     const today=localDay(new Date());
     const alerts=items.filter(x=>x.status!=='done'&&(x.status==='review'||x.priority==='urgent'||(x.due_at&&x.due_at.slice(0,10)<=today)));
     if(alerts.length)shell.append(el('section',{class:'personal-agenda'},[node('h2','','Promemoria'),paragraph(alerts.length+' impegni da verificare, urgenti o in scadenza'),...alerts.slice(0,5).map(x=>el('button',{class:'personal-item-row',type:'button',onclick:()=>editItem(x.kind,x)},[node('strong','',x.title),ico('chevron')]))]));
@@ -750,6 +766,23 @@ const NextDoPersonal=(()=>{
   host.append(card('Diario di bordo',paragraph('Solo il periodo confermato. Cartografia esterna facoltativa. Il backup con diario contiene posizioni private.'),field('Giornata (vuoto = tutte)',day),toolbar(btn('Aggiorna',loadDiary,'primary'),btn('Esporta ZIP con diario',()=>{if(confirm('Il file conterrà la cronologia delle posizioni. Conservarlo in modo sicuro. Continuare?')){const a=el('a',{href:'api/personal/trips/'+encodeURIComponent(tr.id)+'/export?include_timeline=true',download:''});host.append(a);a.click();a.remove()}},'small'),btn('Cancella cronologia',async()=>{if(!confirm('Eliminare la cronologia importata di questo viaggio?'))return;try{await api(url+'/clear',{method:'POST'});if(active())loadDiary()}catch(e){report(e)}},'small'))),out);
   day.addEventListener('change',draw);root.append(host);loadDiary();
  }
+ function budgetSummary(m){
+  const b=m.budget;
+  if(!b||!Number.isFinite(Number(b.amount))||Number(b.amount)<=0)return card('Budget e spese',paragraph('Budget non impostato'),btn('Apri budget',()=>switchTab('spese'),'primary'));
+  const limit=Math.round(Number(b.amount)*100);let used=0,missing=0;
+  for(const e of m.expenses||[]){
+   const v=e.currency===b.currency?e.amount:e.base_currency===b.currency?e.base_amount:null;
+   if(v==null||v===''||!Number.isFinite(Number(v)))missing++;else used+=Math.round(Number(v)*100);
+  }
+  const percent=Math.max(0,Math.round(used/limit*100)),money=v=>b.currency+' '+(v/100).toLocaleString('it-IT',{minimumFractionDigits:2,maximumFractionDigits:2});
+  const ring=el('div',{class:'elegance-ring'+(used>limit?' over':'') ,style:'--percent:'+Math.min(100,percent)+'%',role:'img','aria-label':percent+'% del budget impegnato'},[node('strong','',percent+'%')]);
+  return card('Budget e spese',el('div',{class:'elegance-budget'},[ring,el('div',{},[paragraph('Budget: '+money(limit)),node('strong','',(missing?'Residuo parziale: ':'Residuo: ')+money(limit-used)),paragraph('Impegni registrati: '+money(used))])]),...(missing?[paragraph(missing+' spese senza cambio: escluse dal calcolo.')]:[]),...(used>limit?[paragraph('Budget superato.')]:[]),btn('Apri budget',()=>switchTab('spese'),'primary'));
+ }
+ function plannedTimeline(m){
+  const today=localDay(),entries=m.days.slice().sort((a,b)=>a.date.localeCompare(b.date));
+  const upcoming=entries.filter(d=>d.date>=today),visible=(upcoming.length?upcoming:entries).slice(0,5);
+  return card('Timeline del viaggio',...(visible.length?visible.map(d=>el('button',{class:'elegance-timeline-row',type:'button',onclick:()=>{selected=d.date;switchTab('giornata')}},[node('span','timeline-date',dayFmt(d.date)),el('div',{},[node('strong','',[d.place,d.headline].filter(Boolean).join(' · ')||'Programma da definire')]),ico('chevron')])):[paragraph('Itinerario non ancora definito.')]),btn('Tutte le giornate',()=>switchTab('giornata'),'small'));
+ }
  function weatherCard(m){
   const token=generation,id=m.trip.id;
   const destination=m.days.find(d=>d.date>=localDay()&&d.place)?.place||m.days.find(d=>d.place)?.place||'';
@@ -793,12 +826,14 @@ const NextDoPersonal=(()=>{
   const header=el('nav',{class:'travel-tabs'},[...[['panoramica','Panoramica'],['giornata','Itinerario'],['prenotazioni','Prenotazioni'],['guide','Guide e GPS'],['mappa','Mappa'],['timeline','Diario di bordo'],['spese','Budget'],['documenti','Documenti']].map(([k,l])=>btn(l,()=>switchTab(k),tab===k?'primary':'small')),el('a',{class:'btn small',href:'api/personal/trips/'+encodeURIComponent(tr.id)+'/export',download:'',text:'Esporta ZIP'})]);
   root.append(header);
   if(tab==='panoramica'){
-   root.append(weatherCard(m));
+   const widgets=el('div',{class:'elegance-extra travel-grid'},[budgetSummary(m),plannedTimeline(m)]);
+   root.append(widgets);
    const policies=m.bookings.filter(b=>bookingKind(b)==='insurance'||((!b.kind||b.kind==='other')&&/assicurazion|polizza|insurance/i.test(String(b.type||''))));
    if(policies.length)root.append(el('section',{class:'travel-insurance-quick'},[el('span',{class:'travel-booking-icon'},[bookingIcon('shield')]),el('div',{class:'travel-template-copy'},[node('strong','','Assicurazione viaggio'),paragraph('Polizze e contatti di assistenza a portata di mano')]),...policies.map(b=>toolbar(...bookingDocs(b).map(a=>doc(a.file,a.label)),btn('Apri '+b.title,()=>{focusBooking=b.id;switchTab('prenotazioni')},'small')))]));
    const all=m.days.flatMap(d=>d.checks),checked=Object.values(st.checks).reduce((a,x)=>a+x.length,0),next=m.days.find(d=>d.date>=today)||m.days[0];
    root.append(el('div',{class:'travel-metrics'},[[m.days.length,'Giornate','giornata'],[m.bookings.length,'Prenotazioni','prenotazioni'],[allDocs(m).size,'Documenti','documenti'],[checked+'/'+all.length,'Checklist','giornata']].map(([n,l,k])=>el('button',{class:'travel-metric',onclick:()=>switchTab(k)},[node('strong','',String(n)),node('span','',l)]))));
    root.append(el('div',{class:'travel-grid'},[card('Prossima tappa',paragraph(next?dayFmt(next.date)+' · '+[next.place,next.headline].filter(Boolean).join(' — '):'Da pianificare'),paragraph(next?.description),btn('Apri programma',()=>{selected=next?.date;switchTab('giornata')},'primary')),card('Organizza in pochi passaggi',paragraph('Parti da una conferma di prenotazione, da un PDF o da un testo.'),toolbar(btn('Acquisisci con AI',aiEditor,'primary'),btn('+ Prenotazione',()=>bookingEdit({},-1),'small')),btn('Aggiungi spesa',()=>expenseEditor(),'small')),card('Guide per il viaggio',...m.guides.slice(0,4).map(g=>el('div',{class:'travel-mini'},[node('strong','',g.title),doc(g.doc,'PDF')])),btn('Tutte le guide',()=>switchTab('guide'),'small')),card('Prenotazioni',...m.bookings.slice(0,4).map(b=>el('div',{class:'travel-mini'},[node('strong','',b.title),navLink(b)])),btn('Tutte le prenotazioni',()=>switchTab('prenotazioni'),'small'))]));
+   root.append(weatherCard(m));
   }else if(tab==='timeline'){
    timelineView(root,tr);
   }else if(tab==='mappa'){
