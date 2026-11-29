@@ -1315,6 +1315,16 @@ class MainActivity : ComponentActivity() {
     }
     @Composable private fun Home(t: TripPackage) {
         Hero(t)
+        if(eleganceStyle) {
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                Metric(t.days.size.toString(),"Itinerario",Modifier.weight(1f)){section="Oggi"}
+                Metric(t.bookings.size.toString(),"Prenotazioni",Modifier.weight(1f)){section="Prenota"}
+            }
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                Metric(documentMap(t).size.toString(),"Documenti",Modifier.weight(1f)){section="PDF"}
+                Metric("Budget","Spese di viaggio",Modifier.weight(1f)){section="Budget"}
+            }
+        }
         TravelCard("Budget e spese",t.manifest.optJSONObject("budget")?.let{it.str("currency")+" "+it.str("amount")} ?: "Organizza spese previste e pagate"){
             Action("Apri budget"){section="Budget"}
         }
@@ -1341,10 +1351,12 @@ class MainActivity : ComponentActivity() {
             Text("Verifica i recapiti e le procedure nelle fonti originali. NextDo mostra solo le informazioni salvate.",color=Muted,fontSize=12.sp)
             Action("Tutte le prenotazioni"){section="Prenota"}
         }
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-            Metric(t.days.size.toString(),"Giornate",Modifier.weight(1f)){section="Oggi"}
-            Metric(t.bookings.size.toString(),"Prenotazioni",Modifier.weight(1f)){section="Prenota"}
-            Metric(documentMap(t).size.toString(),"PDF",Modifier.weight(1f)){section="PDF"}
+        if(!eleganceStyle) {
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                Metric(t.days.size.toString(),"Giornate",Modifier.weight(1f)){section="Oggi"}
+                Metric(t.bookings.size.toString(),"Prenotazioni",Modifier.weight(1f)){section="Prenota"}
+                Metric(documentMap(t).size.toString(),"PDF",Modifier.weight(1f)){section="PDF"}
+            }
         }
         val next=t.days.firstOrNull{it.str("date")==selectedDay}
         TravelCard("La prossima tappa",next?.let { listOf(ItalianDateTime.date(it.str("date")),it.str("place"),it.str("headline")).filter{v->v.isNotBlank()}.joinToString(" · ") } ?: "Programma da definire") {
