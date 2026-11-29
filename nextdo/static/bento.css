@@ -190,3 +190,19 @@ body.elegance-dynamic:not(.light) .travel-library-card {border-radius:22px}
  body.elegance-dynamic:not(.light) .quick-link,
  body.elegance-dynamic:not(.light) .mini-day {transition:none}
 }
+
+/* Elegance travel overview: keep existing photo and attribution layers. */
+body.elegance-dynamic:not(.light) .travel-shell{--travel-accent:#68c9bc;--travel-border:#465451}
+body.elegance-dynamic:not(.light) .travel-hero{border-radius:26px;background:radial-gradient(ellipse at 82% 10%,#9b7955 0%,transparent 42%),linear-gradient(125deg,#243b38,#42645c 65%,#4b4c43)}
+body.elegance-dynamic:not(.light) .travel-hero.has-photo:after{background:linear-gradient(90deg,rgba(16,22,25,.89),rgba(16,22,25,.22)),linear-gradient(0deg,#10161988,transparent)}
+body.elegance-dynamic:not(.light) .travel-hero h2{color:#f6f2e9;font-family:Georgia,serif;font-weight:700}
+body.elegance-dynamic:not(.light) .travel-kicker{color:#a7ddd4}
+body.elegance-dynamic:not(.light) .travel-status{background:#101619b0;border-color:#a7ddd488;color:#f6f2e9}
+body.elegance-dynamic:not(.light) .travel-metric{background:linear-gradient(145deg,#283335,#20282b);border-radius:19px;color:var(--ink);transition:border-color .15s ease,background-color .15s ease}
+body.elegance-dynamic:not(.light) .travel-metric strong{color:var(--blue)}
+body.elegance-dynamic:not(.light) .travel-metric:hover{border-color:var(--blue)}
+body.elegance-dynamic:not(.light) .travel-card{border-radius:19px!important}
+body.elegance-dynamic:not(.light) .travel-timeline{border-left-color:#68c9bc80}
+body.elegance-dynamic:not(.light) .travel-timeline .travel-card:before{background:#68c9bc;box-shadow:0 0 0 4px #68c9bc22}
+body.elegance-dynamic:not(.light) .travel-shell .travel-library-hero .btn.primary{background:#68c9bc;border-color:#68c9bc;color:#101619}
+@media(prefers-reduced-motion:reduce){body.elegance-dynamic:not(.light) .travel-metric{transition:none}}
