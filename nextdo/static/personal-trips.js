@@ -251,7 +251,7 @@ const NextDoPersonal=(()=>{
     node('p','','Organizza itinerari, prenotazioni, documenti e ricordi in un unico posto.'),
     el('div',{class:'travel-library-hero-actions'},[btn('+ Nuovo viaggio',newTrip,'primary'),btn('Importa un viaggio',()=>{imports.open=true;imports.scrollIntoView({block:'nearest'})},'small')])
    ]),
-   el('div',{class:'travel-library-hero-side'},[el('span',{class:'travel-library-plane','aria-hidden':'true'},[ico('plane')]),...(next?[node('span','travel-library-next-label',current.length?'VIAGGIO IN CORSO':'PROSSIMA PARTENZA'),node('strong','',next.title),node('span','',tripStatus(next).label)]:[node('span','travel-library-next-label','IL PROSSIMO CAPITOLO'),node('strong','','Pronto a partire?')])])
+   el('div',{class:'travel-library-hero-side'},[el('span',{class:'travel-library-plane','aria-hidden':'true'},[ico('plane')]),...(next?[node('span','travel-library-next-label',current.length?'VIAGGIO IN CORSO':'PROSSIMA PARTENZA'),node('strong','',next.title),node('span','',tripStatus(next).label),btn('Apri viaggio',()=>load(next.id),'primary')]:[node('span','travel-library-next-label','IL PROSSIMO CAPITOLO'),node('strong','','Pronto a partire?')])])
   ]);
   root.append(hero,el('div',{class:'travel-library-stats'},[
    ...[[list.length,'Viaggi totali','plane'],[upcoming.length,'In programma','calendar'],[current.length,'In corso','clock'],[past.length,'Conclusi','check']].map(([n,label,icon])=>el('div',{class:'travel-library-stat'},[ico(icon),el('div',{},[node('strong','',String(n)),node('span','',label)])]))
