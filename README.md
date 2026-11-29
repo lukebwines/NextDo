@@ -1,5 +1,9 @@
 # NextDo — Home Assistant add-on
 
+## 0.2.21-test — Elegance Dynamic (Android 0.2.16-test)
+Elegance Dynamic: tema facoltativo e reversibile, calendario, countdown, budget, timeline, avanzamento progetti e meteo a destinazione su richiesta. Aggiornare prima NextDo Web 0.2.21-test. Versione sperimentale; effettuare il backup e il collaudo visivo.
+Attivare il tema in Impostazioni → Stile grafico (web, tema scuro) oppure Impostazioni → Aspetto (Android). Lo stile classico resta predefinito. Il meteo richiede connessione e selezione esplicita della città. Il countdown mostra ore e minuti solo con un orario di partenza con fuso esplicito. Nessuna migrazione del database. Il ripristino del tema non equivale al rollback funzionale: conservare il backup Home Assistant.
+
 ## 0.2.13-test — Conferma e completa
 Le voci professionali in stato Da verificare possono essere confermate oppure confermate e completate in un solo passaggio, anche dal dettaglio Android 0.2.8-test. Permessi esistenti, controllo revisione e completamento per singolo CdS preservati. La presa visione è separata. Nell'Area personale si può chiudere una voce già risolta senza inventare una data mancante; confermare un appuntamento o scadenza aperti richiede ancora la data. Nessuna migrazione o modifica alle regole di notifica. Backup e collaudo sul dispositivo richiesti.
 
