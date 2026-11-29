@@ -1328,6 +1328,7 @@ class MainActivity : ComponentActivity() {
         }
         if(eleganceStyle){
             EleganceBudget(t){section="Budget"}
+            TravelWeatherCard(t,connection?.str("url"),session,offline){launchExternal("https://open-meteo.com/")}
             EleganceTimeline(t){day->selectedDay=day;section="Oggi"}
         }else TravelCard("Budget e spese",t.manifest.optJSONObject("budget")?.let{it.str("currency")+" "+it.str("amount")} ?: "Organizza spese previste e pagate"){
             Action("Apri budget"){section="Budget"}
@@ -1362,7 +1363,8 @@ class MainActivity : ComponentActivity() {
                 Metric(documentMap(t).size.toString(),"PDF",Modifier.weight(1f)){section="PDF"}
             }
         }
-        TravelWeatherCard(t,connection?.str("url"),session,offline){launchExternal("https://open-meteo.com/")}
+
+        if(!eleganceStyle)TravelWeatherCard(t,connection?.str("url"),session,offline){launchExternal("https://open-meteo.com/")}
         val next=t.days.firstOrNull{it.str("date")==selectedDay}
         TravelCard("La prossima tappa",next?.let { listOf(ItalianDateTime.date(it.str("date")),it.str("place"),it.str("headline")).filter{v->v.isNotBlank()}.joinToString(" · ") } ?: "Programma da definire") {
             Action("Vai all’itinerario") { section="Oggi" }

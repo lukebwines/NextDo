@@ -8,7 +8,7 @@ from fastapi import HTTPException, Request, UploadFile, File
 from fastapi.responses import Response
 from argon2.exceptions import VerificationError
 from . import personal_travel_tools as tools
-from . import travel_mobile, travel_timeline, personal_appearance, flight_status
+from . import travel_mobile, travel_timeline, personal_appearance, flight_status, travel_weather
 
 LIMIT=32*1024*1024
 MAX_EXPANDED=120*1024*1024
@@ -367,7 +367,9 @@ def register_routes(app,*,user,csrf,conn,data_path,ph):
   CREATE TABLE IF NOT EXISTS trips(owner TEXT NOT NULL,id TEXT NOT NULL,archive BLOB NOT NULL,title TEXT NOT NULL,start TEXT NOT NULL,end TEXT NOT NULL,revision INTEGER DEFAULT 0,PRIMARY KEY(owner,id));""")
  with db() as c:c.execute("CREATE TABLE IF NOT EXISTS travel_services(owner TEXT NOT NULL,name TEXT NOT NULL,secret TEXT NOT NULL,PRIMARY KEY(owner,name))")
  with db() as c:c.execute("CREATE TABLE IF NOT EXISTS booking_templates(owner TEXT NOT NULL,id TEXT NOT NULL,definition TEXT NOT NULL,PRIMARY KEY(owner,id))")
- with db() as c:personal_appearance.ensure(c)
+ with db() as c:
+  personal_appearance.ensure(c)
+  travel_weather.ensure(c)
  os.chmod(database,0o600)
  # Stable account binding; deleting an account cascades its identity, so reused IDs cannot read old trips.
  with conn() as c:
@@ -688,6 +690,18 @@ def register_routes(app,*,user,csrf,conn,data_path,ph):
    r=load(c,owner,tid);m,state,files=read_archive(r["archive"])
    assign_photo(m,target,image)
    return {"revision":save(c,owner,m,state,files,r["revision"])}
+ @app.get("/api/personal/trips/{tid}/weather-preference")
+ def get_weather_preference(tid:str,req:Request):
+  owner=allowed(req)
+  with db() as c:
+   load(c,owner,tid)
+   return travel_weather.preference(c,owner,tid)
+ @app.post("/api/personal/trips/{tid}/weather-preference")
+ def set_weather_preference(tid:str,req:Request,b:dict):
+  owner=allowed(req,True)
+  with db() as c:
+   load(c,owner,tid)
+   return travel_weather.save_preference(c,owner,tid,b)
  @app.post("/api/personal/weather/search")
  def weather_search(req:Request,b:dict):
   allowed(req,True)

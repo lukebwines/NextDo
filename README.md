@@ -1,5 +1,9 @@
 # NextDo — Home Assistant add-on
 
+## 0.2.22-test — Meteo compatto (Android 0.2.17-test)
+Meteo a destinazione: icone, previsioni scorrevoli, località confermate condivise tra web e Android, caricamento automatico e widget sotto il budget. Aggiornare prima NextDo Web 0.2.22-test. Backup prima dell’aggiornamento; versione sperimentale.
+Confermare la località una sola volta per viaggio. Le località salvate sono condivise tra dispositivi autorizzati; il meteo viene caricato automaticamente agli accessi successivi, con cache server di 15 minuti. Una nuova tabella memorizza le preferenze senza riscrivere gli archivi dei viaggi. Collaudo visivo su web e Android ancora necessario.
+
 ## 0.2.21-test — Elegance Dynamic (Android 0.2.16-test)
 Elegance Dynamic: tema facoltativo e reversibile, calendario, countdown, budget, timeline, avanzamento progetti e meteo a destinazione su richiesta. Aggiornare prima NextDo Web 0.2.21-test. Versione sperimentale; effettuare il backup e il collaudo visivo.
 Attivare il tema in Impostazioni → Stile grafico (web, tema scuro) oppure Impostazioni → Aspetto (Android). Lo stile classico resta predefinito. Il meteo richiede connessione e selezione esplicita della città. Il countdown mostra ore e minuti solo con un orario di partenza con fuso esplicito. Nessuna migrazione del database. Il ripristino del tema non equivale al rollback funzionale: conservare il backup Home Assistant.
