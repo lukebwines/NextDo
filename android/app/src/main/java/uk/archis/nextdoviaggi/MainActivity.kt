@@ -1325,6 +1325,7 @@ class MainActivity : ComponentActivity() {
                 Metric("Budget","Spese di viaggio",Modifier.weight(1f)){section="Budget"}
             }
         }
+        TravelWeatherCard(t,connection?.str("url"),session,offline){launchExternal("https://open-meteo.com/")}
         TravelCard("Budget e spese",t.manifest.optJSONObject("budget")?.let{it.str("currency")+" "+it.str("amount")} ?: "Organizza spese previste e pagate"){
             Action("Apri budget"){section="Budget"}
         }
