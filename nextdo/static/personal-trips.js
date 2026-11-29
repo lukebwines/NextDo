@@ -806,21 +806,29 @@ const NextDoPersonal=(()=>{
   const preferenceURL=path+'/trips/'+encodeURIComponent(id)+'/weather-preference';
   const query=input('weather-city','Città di destinazione',destination);query.maxLength=120;
   const results=el('div',{class:'weather-results'}),out=el('div',{class:'weather-output'}),saved=el('div',{class:'weather-saved'});
-  const searchPanel=el('details',{class:'weather-search-panel'},[node('summary','','Cambia / aggiungi località'),paragraph('Solo il nome cercato e le coordinate arrotondate vengono inviati a Open-Meteo.'),field('Località',query),btn('Cerca località',find,'small'),results]);
+  const searchPanel=el('details',{class:'weather-search-panel'},[node('summary','','Impostazioni meteo'),saved,paragraph('Solo il nome cercato e le coordinate arrotondate vengono inviati a Open-Meteo.'),field('Località',query),btn('Cerca località',find,'small'),results]);
   const active=()=>token===generation&&trip?.manifest.trip.id===id&&host.isConnected;
   let request=0,current=null;
   const value=(n,unit)=>typeof n==='number'&&Number.isFinite(n)?Math.round(n)+unit:'—';
   const icons={sun:'☀️',moon:'🌙','cloud-sun':'⛅','cloud-moon':'☁️',cloud:'☁️',fog:'🌫️',drizzle:'🌦️',rain:'🌧️',snow:'❄️',storm:'⛈️',unknown:'—'};
   function symbol(kind){return el('span',{class:'weather-symbol','aria-hidden':'true',text:icons[kind]||icons.unknown})}
-  const actions=el('div',{class:'toolbar weather-actions'},[btn('Aggiorna',()=>current&&forecast(current),'small'),btn('Disattiva meteo',clear,'small')]);actions.hidden=true;
-  const host=card('Meteo a destinazione',out,saved,searchPanel,actions,el('a',{href:'https://open-meteo.com/',target:'_blank',rel:'noopener noreferrer',class:'sub',text:'Dati: Open-Meteo · CC BY 4.0'}));
+  const refreshButton=el('button',{type:'button',class:'btn weather-icon-button','aria-label':'Aggiorna meteo',title:'Aggiorna meteo',onclick:()=>current&&forecast(current)},[ico('refresh')]);refreshButton.hidden=true;
+  const settingsButton=el('button',{type:'button',class:'btn weather-icon-button','aria-label':'Impostazioni meteo',title:'Impostazioni meteo','aria-expanded':'false',onclick:()=>{searchPanel.open=!searchPanel.open}},[ico('settings')]);
+  const disableButton=btn('Disattiva meteo',clear,'small');disableButton.hidden=true;
+  searchPanel.append(disableButton);
+  searchPanel.firstElementChild.hidden=true;
+  searchPanel.addEventListener('toggle',()=>settingsButton.setAttribute('aria-expanded',String(searchPanel.open)));
+  const detailPanel=el('details',{class:'weather-full'});
+  const controls=el('div',{class:'weather-compact-controls'},[detailPanel,refreshButton,settingsButton]);
+  const host=card('Meteo a destinazione',out,controls,searchPanel,el('a',{href:'https://open-meteo.com/',target:'_blank',rel:'noopener noreferrer',class:'weather-credit',text:'Open-Meteo · CC BY 4.0'}));
   host.classList.add('weather-widget');
   function setPreferences(p){
-   current=p.selected||null;actions.hidden=!current;
+   current=p.selected||null;refreshButton.hidden=!current;disableButton.hidden=!current;detailPanel.hidden=true;
    saved.replaceChildren(...(p.places||[]).filter(x=>!current||x.latitude!==current.latitude||x.longitude!==current.longitude).map(x=>btn(x.label.split(',')[0],()=>selectPlace(x),'small')));
    searchPanel.open=!current;
   }
   async function find(){
+   detailPanel.hidden=true;
    const serial=++request;results.replaceChildren();out.replaceChildren(paragraph('Ricerca località…'));
    try{
     const r=await api(path+'/weather/search',{method:'POST',body:JSON.stringify({query:query.value.trim()})});
@@ -849,17 +857,23 @@ const NextDoPersonal=(()=>{
   }
   async function forecast(place){
    if(!place)return;
+   detailPanel.hidden=true;detailPanel.open=false;
    const serial=++request;out.replaceChildren(paragraph('Aggiornamento previsioni…'));
    try{
     const r=await api(path+'/weather/forecast',{method:'POST',body:JSON.stringify({latitude:place.latitude,longitude:place.longitude})});
     if(!active()||serial!==request)return;
     const days=(r.days||[]).filter(d=>d.date>=m.trip.start&&d.date<=m.trip.end);
     const currentInfo=r.current||{};
-    out.replaceChildren(el('div',{class:'weather-current'},[symbol(currentInfo.icon),node('strong','',value(currentInfo.temperature,'°C')),el('div',{},[node('strong','',place.label),paragraph(currentInfo.condition),paragraph((currentInfo.time||'').replace('T',' ')+' · ora locale')])]),paragraph('Aggiornato: '+fmt(r.updated_at)));
-    if(!days.length)out.append(paragraph('Le date del viaggio non rientrano ancora nelle previsioni disponibili.'));
-    else out.append(el('div',{class:'weather-days'},days.map(d=>el('div',{class:'weather-day'},[node('strong','',dayFmt(d.date)),symbol(d.icon),paragraph(d.condition),node('strong','',value(d.min,'°')+' / '+value(d.max,'°')),paragraph('Pioggia: '+value(d.rain,'%'))]))));
+    out.replaceChildren(el('div',{class:'weather-current'},[symbol(currentInfo.icon),el('div',{class:'weather-place'},[node('strong','',place.label),node('span','weather-condition',currentInfo.condition||'')]),node('strong','weather-temperature',value(currentInfo.temperature,'°C'))]));
+    const allDays=(r.days||[]);
+    const shown=days.length?days:allDays;
+    if(!days.length)out.append(node('p','weather-notice','Date del viaggio fuori dalla previsione disponibile; prossimi giorni nella località.'));
+    if(shown.length)out.append(el('div',{class:'weather-compact-days'},shown.slice(0,5).map(d=>el('div',{class:'weather-compact-day',title:d.condition||'', 'aria-label':dayFmt(d.date)+' · '+d.condition+' · '+value(d.min,'°')+' / '+value(d.max,'°')},[node('span','weather-date',dayFmt(d.date)),symbol(d.icon),node('strong','weather-range',value(d.min,'°')+'/'+value(d.max,'°'))]))));
+    detailPanel.replaceChildren(node('summary','','Previsioni complete'),el('div',{class:'weather-full-content'},[paragraph(place.label),paragraph('Condizioni attuali: '+(currentInfo.condition||'')+' · '+(currentInfo.time||'').replace('T',' ')+' (ora locale)'),paragraph('Aggiornato: '+fmt(r.updated_at)),el('div',{class:'weather-days'},shown.map(d=>el('div',{class:'weather-day'},[node('strong','',dayFmt(d.date)),symbol(d.icon),paragraph(d.condition),node('strong','',value(d.min,'°')+' / '+value(d.max,'°')),paragraph('Pioggia: '+value(d.rain,'%'))])))]));
+    detailPanel.hidden=false;
    }catch(e){if(active()&&serial===request)out.replaceChildren(paragraph(e.message||'Previsioni non disponibili'),btn('Riprova',()=>forecast(place),'small'))}
   }
+  detailPanel.hidden=true;
   out.append(paragraph('Caricamento località…'));
   requestAnimationFrame(async()=>{
    if(!active())return;

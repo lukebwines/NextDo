@@ -1,5 +1,9 @@
 # NextDo — Home Assistant add-on
 
+## 0.2.23-test — Meteo compatto (Android 0.2.18-test)
+Meteo compatto: cinque giornate, icone, previsioni complete espandibili e impostazioni raccolte nell’ingranaggio. Preferenze già salvate mantenute. Aggiornare prima NextDo Web 0.2.23-test.
+Nessuna modifica alla persistenza, ai dati o al servizio meteo. Collaudo visivo necessario.
+
 ## 0.2.22-test — Meteo compatto (Android 0.2.17-test)
 Meteo a destinazione: icone, previsioni scorrevoli, località confermate condivise tra web e Android, caricamento automatico e widget sotto il budget. Aggiornare prima NextDo Web 0.2.22-test. Backup prima dell’aggiornamento; versione sperimentale.
 Confermare la località una sola volta per viaggio. Le località salvate sono condivise tra dispositivi autorizzati; il meteo viene caricato automaticamente agli accessi successivi, con cache server di 15 minuti. Una nuova tabella memorizza le preferenze senza riscrivere gli archivi dei viaggi. Collaudo visivo su web e Android ancora necessario.
