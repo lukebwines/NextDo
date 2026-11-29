@@ -17,7 +17,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   release:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'Publish Android 0.2.17-test:'))
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'Publish Android 0.2.18-test:'))
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -85,8 +85,8 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$GITHUB_EVENT_NAME" = push ]; then
-            test "$ANDROID_VERSION" = "0.2.17-test"
-            RELEASE_NOTES="Meteo a destinazione: icone, previsioni scorrevoli, località confermate condivise tra web e Android, caricamento automatico e widget sotto il budget. Aggiornare prima NextDo Web 0.2.22-test. Backup prima dell’aggiornamento; versione sperimentale."
+            test "$ANDROID_VERSION" = "0.2.18-test"
+            RELEASE_NOTES="Meteo compatto: cinque giornate, icone, previsioni complete espandibili e impostazioni raccolte nell’ingranaggio. Preferenze già salvate mantenute. Aggiornare prima NextDo Web 0.2.23-test."
           fi
           tag="android-v$ANDROID_VERSION"
           if gh release view "$tag" >/dev/null 2>&1; then
