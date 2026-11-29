@@ -288,6 +288,20 @@ def register(app,*,db,mutex,conn,allowed,ph,load,read_archive,save,new_manifest,
     raw=out.getvalue()
     if len(raw)>limit:fail(413,"Archivio offline oltre 32 MB")
    return Response(raw,media_type="application/zip",headers={"Cache-Control":"no-store","X-NextDo-Revision":str(r["revision"]),"X-NextDo-Snapshot":snapshot(c,owner,r,include_timeline,catalog),"X-NextDo-Archive-SHA256":hashlib.sha256(raw).hexdigest()})
+ @app.get("/api/mobile/v1/trips/{tid}/weather-preference")
+ def get_weather_preference(tid:str,req:Request):
+  from . import travel_weather
+  owner=auth(req)["owner"]
+  with db() as c:
+   load(c,owner,tid)
+   return travel_weather.preference(c,owner,tid)
+ @app.post("/api/mobile/v1/trips/{tid}/weather-preference")
+ def set_weather_preference(tid:str,req:Request,b:dict):
+  from . import travel_weather
+  owner=auth(req)["owner"]
+  with db() as c:
+   load(c,owner,tid)
+   return travel_weather.save_preference(c,owner,tid,b)
  @app.post("/api/mobile/v1/weather/search")
  def weather_search(req:Request,b:dict):
   auth(req)

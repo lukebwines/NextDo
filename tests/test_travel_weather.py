@@ -22,6 +22,8 @@ def test_forecast_missing_values_and_precision(monkeypatch):
  monkeypatch.setattr(weather,"json_fetch",fake)
  result=weather.forecast({"latitude":12.34567,"longitude":34.56789})
  assert result["current"]["condition"]=="Sereno"
+ assert result["current"]["icon"]=="sun"
+ assert result["days"][1]["icon"]=="rain"
  assert result["days"][1]["min"] is None and result["days"][1]["rain"] is None
  assert result["days"][1]["condition"]=="Pioggia"
 
@@ -31,3 +33,30 @@ def test_invalid_coordinates_never_contact_provider(monkeypatch,body):
  monkeypatch.setattr(weather,"json_fetch",fake)
  with pytest.raises(HTTPException) as exc:weather.forecast(body)
  assert exc.value.status_code==400
+
+
+def test_saved_places_are_private_and_reusable():
+ import sqlite3
+ c=sqlite3.connect(":memory:")
+ c.execute("CREATE TABLE trips(owner TEXT,id TEXT,PRIMARY KEY(owner,id))")
+ weather.ensure(c)
+ a={"label":"Test city A","latitude":12.345,"longitude":34.567}
+ b={"label":"Test city B","latitude":13,"longitude":35}
+ assert weather.preference(c,"owner-a","trip-a")=={"selected":None,"places":[]}
+ first=weather.save_preference(c,"owner-a","trip-a",a)
+ assert first["selected"]["latitude"]==round(12.345,2)
+ second=weather.save_preference(c,"owner-a","trip-a",b)
+ assert second["selected"]["label"]=="Test city B"
+ assert len(second["places"])==2
+ assert weather.preference(c,"owner-b","trip-a")["places"]==[]
+ assert weather.preference(c,"owner-a","trip-b")["places"]==[]
+ assert weather.save_preference(c,"owner-a","trip-a",a)["places"][0]["label"]=="Test city A"
+ assert weather.save_preference(c,"owner-a","trip-a",{"clear":True})["selected"] is None
+ c.close()
+
+def test_weather_icons():
+ assert weather._icon(0,False)=="moon"
+ assert weather._icon(2)=="cloud-sun"
+ assert weather._icon(95)=="storm"
+ assert weather._icon(71)=="snow"
+ assert weather._icon(None)=="unknown"
