@@ -177,3 +177,30 @@ def test_review_complete_requires_explicit_form_confirmation_and_respects_per_co
  assert c.post("/api/work-mobile/review/"+str(shared),headers=h,json={"revision":row["work_revision"],"action":"complete"}).status_code==403
  assert c.get("/api/tasks/"+str(shared)).json()["status"]=="review"
  c.close()
+
+
+def test_mobile_project_progress_respects_access(tmp_path):
+ c,h=init(tmp_path)
+ create_user(c,h,"reader")
+ def create_project(title,scope):
+  r=c.post("/api/projects",headers=h,json={"title":title,"scope":scope})
+  assert r.status_code==200,r.text
+  return r.json()["id"]
+ shared=create_project("Visible project","common")
+ hidden=create_project("Private project","independent")
+ for pid,status in [(shared,"todo"),(shared,"done"),(hidden,"todo")]:
+  r=c.post("/api/tasks",headers=h,json={"title":"Synthetic project task","scope":"project","project_id":pid,"status":status})
+  assert r.status_code==200,r.text
+ def pair():
+  code=c.post("/api/work-mobile/pair",headers=h).json()["code"]
+  result=c.post("/api/mobile/v1/work/pair",json={"code":code})
+  assert result.status_code==200,result.text
+  return {"Authorization":"Bearer "+result.json()["device_token"]}
+ admin=pair()
+ rows=c.get("/api/mobile/v1/work/agenda",headers=admin).json()["projects"]
+ assert {x["id"] for x in rows}=={shared,hidden}
+ sign_in(c,h,"reader")
+ reader=pair()
+ rows=c.get("/api/mobile/v1/work/agenda",headers=reader).json()["projects"]
+ assert rows==[{"id":shared,"title":"Visible project","total":2,"done":1}]
+ c.close()
