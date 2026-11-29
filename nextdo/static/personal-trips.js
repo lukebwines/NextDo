@@ -750,6 +750,40 @@ const NextDoPersonal=(()=>{
   host.append(card('Diario di bordo',paragraph('Solo il periodo confermato. Cartografia esterna facoltativa. Il backup con diario contiene posizioni private.'),field('Giornata (vuoto = tutte)',day),toolbar(btn('Aggiorna',loadDiary,'primary'),btn('Esporta ZIP con diario',()=>{if(confirm('Il file conterrà la cronologia delle posizioni. Conservarlo in modo sicuro. Continuare?')){const a=el('a',{href:'api/personal/trips/'+encodeURIComponent(tr.id)+'/export?include_timeline=true',download:''});host.append(a);a.click();a.remove()}},'small'),btn('Cancella cronologia',async()=>{if(!confirm('Eliminare la cronologia importata di questo viaggio?'))return;try{await api(url+'/clear',{method:'POST'});if(active())loadDiary()}catch(e){report(e)}},'small'))),out);
   day.addEventListener('change',draw);root.append(host);loadDiary();
  }
+ function weatherCard(m){
+  const token=generation,id=m.trip.id;
+  const destination=m.days.find(d=>d.date>=localDay()&&d.place)?.place||m.days.find(d=>d.place)?.place||'';
+  const query=input('weather-city','Città di destinazione',destination);
+  query.maxLength=120;
+  const results=el('div',{class:'weather-results'}),out=el('div',{class:'weather-output'});
+  const active=()=>token===generation&&trip?.manifest.trip.id===id&&host.isConnected;
+  let request=0;
+  const value=(n,unit)=>typeof n==='number'&&Number.isFinite(n)?Math.round(n)+unit:'—';
+  const host=card('Meteo a destinazione',paragraph('Ricerca una città e seleziona la località. Solo il nome cercato e le coordinate arrotondate vengono inviati a Open-Meteo.'),field('Località',query),btn('Cerca località',find,'small'),results,out,el('a',{href:'https://open-meteo.com/',target:'_blank',rel:'noopener noreferrer',class:'sub',text:'Dati: Open-Meteo · CC BY 4.0'}));
+  async function find(){
+   const serial=++request;results.replaceChildren();out.replaceChildren(paragraph('Ricerca località…'));
+   try{
+    const r=await api(path+'/weather/search',{method:'POST',body:JSON.stringify({query:query.value.trim()})});
+    if(!active()||serial!==request)return;
+    out.replaceChildren();
+    for(const place of r.places||[])results.append(btn(place.label,()=>forecast(place),'small'));
+    if(!results.children.length)out.append(paragraph('Nessuna località trovata.'));
+   }catch(e){if(active()&&serial===request)out.replaceChildren(paragraph(e.message||'Ricerca non disponibile'))}
+  }
+  async function forecast(place){
+   const serial=++request;out.replaceChildren(paragraph('Aggiornamento previsioni…'));
+   try{
+    const r=await api(path+'/weather/forecast',{method:'POST',body:JSON.stringify({latitude:place.latitude,longitude:place.longitude})});
+    if(!active()||serial!==request)return;
+    const days=(r.days||[]).filter(d=>d.date>=m.trip.start&&d.date<=m.trip.end);
+    out.replaceChildren(el('div',{class:'weather-current'},[node('strong','',value(r.current?.temperature,'°C')),el('div',{},[node('strong','',place.label),paragraph(r.current?.condition),paragraph(r.current?.time?.replace('T',' ')+' · ora locale')])]),paragraph('Aggiornato: '+fmt(r.updated_at)));
+    if(!days.length)out.append(paragraph('Le date del viaggio non rientrano ancora nelle previsioni disponibili.'));
+    else out.append(el('div',{class:'weather-days'},days.map(d=>el('div',{class:'weather-day'},[node('strong','',dayFmt(d.date)),paragraph(d.condition),node('strong','',value(d.min,'°')+' / '+value(d.max,'°')),paragraph('Pioggia: '+value(d.rain,'%'))]))));
+    out.append(btn('Aggiorna previsioni',()=>forecast(place),'small'));
+   }catch(e){if(active()&&serial===request)out.replaceChildren(paragraph(e.message||'Previsioni non disponibili'),btn('Riprova',()=>forecast(place),'small'))}
+  }
+  return host;
+ }
  function show(root){
   const m=trip.manifest,tr=m.trip,st=trip.state;
   const now=new Date(),today=now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0')+'-'+String(now.getDate()).padStart(2,'0'),delta=Math.round((new Date(tr.start+'T12:00:00')-new Date(today+'T12:00:00'))/86400000);
@@ -759,6 +793,7 @@ const NextDoPersonal=(()=>{
   const header=el('nav',{class:'travel-tabs'},[...[['panoramica','Panoramica'],['giornata','Itinerario'],['prenotazioni','Prenotazioni'],['guide','Guide e GPS'],['mappa','Mappa'],['timeline','Diario di bordo'],['spese','Budget'],['documenti','Documenti']].map(([k,l])=>btn(l,()=>switchTab(k),tab===k?'primary':'small')),el('a',{class:'btn small',href:'api/personal/trips/'+encodeURIComponent(tr.id)+'/export',download:'',text:'Esporta ZIP'})]);
   root.append(header);
   if(tab==='panoramica'){
+   root.append(weatherCard(m));
    const policies=m.bookings.filter(b=>bookingKind(b)==='insurance'||((!b.kind||b.kind==='other')&&/assicurazion|polizza|insurance/i.test(String(b.type||''))));
    if(policies.length)root.append(el('section',{class:'travel-insurance-quick'},[el('span',{class:'travel-booking-icon'},[bookingIcon('shield')]),el('div',{class:'travel-template-copy'},[node('strong','','Assicurazione viaggio'),paragraph('Polizze e contatti di assistenza a portata di mano')]),...policies.map(b=>toolbar(...bookingDocs(b).map(a=>doc(a.file,a.label)),btn('Apri '+b.title,()=>{focusBooking=b.id;switchTab('prenotazioni')},'small')))]));
    const all=m.days.flatMap(d=>d.checks),checked=Object.values(st.checks).reduce((a,x)=>a+x.length,0),next=m.days.find(d=>d.date>=today)||m.days[0];
