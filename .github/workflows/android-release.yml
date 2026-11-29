@@ -17,7 +17,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   release:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'Publish Android 0.2.15-test:'))
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'Publish Android 0.2.16-test:'))
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -85,8 +85,8 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$GITHUB_EVENT_NAME" = push ]; then
-            test "$ANDROID_VERSION" = "0.2.15-test"
-            RELEASE_NOTES="Flight Status: rilevamento automatico delle tratte da prenotazione e PDF locali, conferma delle proposte prima del salvataggio. Nessuna AI e nessuna sovrascrittura. Web 0.2.20-test richiesto; aggiornare prima il server."
+            test "$ANDROID_VERSION" = "0.2.16-test"
+            RELEASE_NOTES="Elegance Dynamic: tema facoltativo e reversibile, calendario, countdown, budget, timeline, avanzamento progetti e meteo a destinazione su richiesta. Aggiornare prima NextDo Web 0.2.21-test. Versione sperimentale; effettuare il backup e il collaudo visivo."
           fi
           tag="android-v$ANDROID_VERSION"
           if gh release view "$tag" >/dev/null 2>&1; then

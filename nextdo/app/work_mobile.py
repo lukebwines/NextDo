@@ -200,7 +200,15 @@ def register(app,*,conn,user,csrf,accessible,tz,record,data_path,iso):
     rows.append({"id":t["id"],"title":t["title"],"kind":t["kind"],"priority":t["priority"],"status":t["status"],"due_at":t["due_at"],"day":day,"instant":instant,"overdue":overdue,"updated_at":t["updated_at"],"revision":revision(t),"acknowledged":seen(c,u,t) is not None,**review_options(c,u,t)})
     if len(rows)>200:break
    more=len(rows)>200;rows=rows[:200]
-   return {"items":rows,"next_after":rows[-1]["id"] if more else None,"today":today.isoformat(),"week_start":monday.isoformat(),"timezone":str(tz),"updated_at":now.isoformat(),"display_name":u["display_name"]}
+   projects=[]
+   if after==0:
+    for p in c.execute("SELECT * FROM projects WHERE archived_at IS NULL ORDER BY updated_at DESC,id DESC"):
+     if not workspace.project_can_view(c,u,p):continue
+     counts={}
+     for t in c.execute("SELECT * FROM tasks WHERE project_id=?",(p["id"],)):
+      if accessible(c,u,t):counts[t["status"]]=counts.get(t["status"],0)+1
+     projects.append({"id":p["id"],"title":p["title"],"total":sum(counts.values()),"done":counts.get("done",0)})
+   return {"items":rows,"next_after":rows[-1]["id"] if more else None,"today":today.isoformat(),"week_start":monday.isoformat(),"timezone":str(tz),"updated_at":now.isoformat(),"display_name":u["display_name"],"projects":projects}
  @app.get("/api/mobile/v1/work/agenda/{tid}")
  def detail(tid:int,req:Request):
   with conn() as c:

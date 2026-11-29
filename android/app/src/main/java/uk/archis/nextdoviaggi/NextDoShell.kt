@@ -36,12 +36,12 @@ import java.util.Locale
 internal enum class NextDoArea(val subtitle:String) {
     HOME("DASHBOARD"), WORK("PROFESSIONALE"), PERSONAL("PERSONALE"), TRIPS("PERSONALE · VIAGGI"), SETTINGS("IMPOSTAZIONI")
 }
-private val ShellPanel=Color(0xFF172B3D)
-private val ShellMuted=Color(0xFFADC1D2)
-private val ShellWhite=Color(0xFFF3F8FC)
-private val WorkBlue=Color(0xFF83B6FF)
-private val PrivateTeal=Color(0xFF69E0D2)
-private val ShellSand=Color(0xFFFFD49A)
+private val ShellPanel:Color @Composable get()=MaterialTheme.colorScheme.surface
+private val ShellMuted:Color @Composable get()=MaterialTheme.colorScheme.onSurfaceVariant
+private val ShellWhite:Color @Composable get()=MaterialTheme.colorScheme.onSurface
+private val WorkBlue:Color @Composable get()=if(MaterialTheme.colorScheme.primary==Color(0xFF68C9BC)) Color(0xFF68C9BC) else Color(0xFF83B6FF)
+private val PrivateTeal:Color @Composable get()=MaterialTheme.colorScheme.primary
+private val ShellSand:Color @Composable get()=MaterialTheme.colorScheme.secondary
 
 @Composable
 internal fun NextDoNavigation(area:NextDoArea,enabled:Boolean,open:(NextDoArea)->Unit) {
@@ -90,6 +90,11 @@ private fun StatusTile(label:String,icon:ImageVector,accent:Color,modifier:Modif
 internal fun NextDoDashboard(enabled:Boolean,connected:Boolean,hasOffline:Boolean,agenda:WorkAgenda?,workConnected:Boolean,workBusy:Boolean,workError:String,openWork:(String)->Unit,onDetail:(Long)->Unit,onRefresh:()->Unit,open:(NextDoArea)->Unit) {
     Text("La tua dashboard",fontSize=29.sp,fontWeight=FontWeight.ExtraBold,color=ShellWhite)
     Text(ItalianDateTime.date(LocalDate.now()),color=ShellMuted,fontSize=14.sp)
+    if(MaterialTheme.colorScheme.primary==Color(0xFF68C9BC)&&agenda!=null){
+        val today=runCatching{LocalDate.parse(agenda.today)}.getOrDefault(LocalDate.now())
+        EleganceCalendar(agenda.items.map{t->EleganceCalendarItem(t.day,t.title,t.kind,t.status=="review"){onDetail(t.id)}},today,enabled&&!workBusy)
+        EleganceWorkProgress(agenda,openWork,enabled&&!workBusy)
+    }
     ShellCard("Professionale","Agenda, scadenze e appuntamenti",Icons.Default.Work,WorkBlue,enabled,{open(NextDoArea.WORK)}) {
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)){
             StatusTile("Scadenze",Icons.Default.Event,WorkBlue,Modifier.weight(1f),agenda?.items?.count{it.kind=="task"}?.toString()?:"—",enabled){openWork("tasks")}
@@ -144,8 +149,8 @@ internal fun PersonalLanding(enabled:Boolean,appearance:JSONObject?,connected:Bo
     val background=appearance?.optString("background","gradient")?:"gradient"
     val light=theme=="light"
     val accent=when(palette){"forest"->Color(0xFF9EE0A3);"sunset"->Color(0xFFFFD49A);"lavender"->Color(0xFFCBBaff);else->PrivateTeal}
-    val start=when(palette){"forest"->Color(0xFF183F37);"sunset"->Color(0xFF663A55);"lavender"->Color(0xFF39376D);else->Color(0xFF163651)}
-    val end=when(palette){"forest"->Color(0xFF44784B);"sunset"->Color(0xFFB26B45);"lavender"->Color(0xFF7463A7);else->Color(0xFF176E71)}
+    val start=when(palette){"forest"->Color(0xFF183F37);"sunset"->Color(0xFF663A55);"lavender"->Color(0xFF39376D);else->if(PrivateTeal==Color(0xFF68C9BC)) Color(0xFF243B38) else Color(0xFF163651)}
+    val end=when(palette){"forest"->Color(0xFF44784B);"sunset"->Color(0xFFB26B45);"lavender"->Color(0xFF7463A7);else->if(PrivateTeal==Color(0xFF68C9BC)) Color(0xFF42645C) else Color(0xFF176E71)}
     val cardColor=if(light)Color.White else ShellPanel
     val textColor=if(light)Color(0xFF172B3D) else ShellWhite
     val muted=if(light)Color(0xFF475569) else ShellMuted
@@ -200,6 +205,11 @@ internal fun PersonalLanding(enabled:Boolean,appearance:JSONObject?,connected:Bo
         }
     }
     TextButton(onClick=openTransfers,enabled=enabled&&connected){Text("Sposta / riclassifica impegni sul web",color=PrivateTeal)}
+    if(MaterialTheme.colorScheme.primary==Color(0xFF68C9BC)&&items!=null&&!light){
+        EleganceCalendar(items.filter{it.str("status")!="done"&&it.str("due_at").take(10).matches(Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}"))}.map{x->
+            EleganceCalendarItem(x.str("due_at").take(10),x.str("title"),x.str("kind"),x.str("status")=="review"){openItems(x.str("kind"))}
+        },enabled=enabled)
+    }
     for((key,title,icon) in listOf(
         Triple("task","Attività e promemoria",Icons.Default.Checklist),
         Triple("deadline","Scadenze",Icons.Default.Event),

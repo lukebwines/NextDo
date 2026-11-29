@@ -57,14 +57,14 @@ import java.io.File
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
-private val Navy = Color(0xFF0B1726)
-private val Panel = Color(0xFF172B3D)
-private val Teal = Color(0xFF69E0D2)
-private val Sand = Color(0xFFFFD49A)
-private val Muted = Color(0xFFADC1D2)
-private val White = Color(0xFFF3F8FC)
-
 class MainActivity : ComponentActivity() {
+    private var eleganceStyle by mutableStateOf(false)
+    private val Navy get() = if(eleganceStyle) Color(0xFF101619) else Color(0xFF0B1726)
+    private val Panel get() = if(eleganceStyle) Color(0xFF20282B) else Color(0xFF172B3D)
+    private val Teal get() = if(eleganceStyle) Color(0xFF68C9BC) else Color(0xFF69E0D2)
+    private val Sand get() = if(eleganceStyle) Color(0xFFE8DCC6) else Color(0xFFFFD49A)
+    private val Muted get() = if(eleganceStyle) Color(0xFFB7C3C1) else Color(0xFFADC1D2)
+    private val White get() = if(eleganceStyle) Color(0xFFF6F2E9) else Color(0xFFF3F8FC)
     private lateinit var vault: Vault
     private var locked by mutableStateOf(true)
     private var area by mutableStateOf(NextDoArea.HOME)
@@ -353,9 +353,13 @@ class MainActivity : ComponentActivity() {
         // Any leftovers from an interrupted PDF render are local and deleted on startup.
         cacheDir.listFiles()?.filter { it.name.startsWith("travel-pdf-") }?.forEach { it.delete() }
         PdfExport.cleanup(this)
+        eleganceStyle=getPreferences(MODE_PRIVATE).getBoolean("elegance_dynamic_style",false)
         setContent {
-            MaterialTheme(colorScheme = darkColorScheme(primary = Teal, onPrimary = Navy, background = Navy, surface = Panel,
-                onSurface = White, onBackground = White, secondary = Sand, onSurfaceVariant = Muted)) {
+            val scheme = if(eleganceStyle) darkColorScheme(primary = Teal, onPrimary = Navy, background = Navy, surface = Panel,
+                onSurface = White, onBackground = White, secondary = Sand, onSecondary = Navy, surfaceVariant = Color(0xFF283335), onSurfaceVariant = Muted, outline = Color(0xFF536261), outlineVariant = Color(0xFF364343))
+                else darkColorScheme(primary = Teal, onPrimary = Navy, background = Navy, surface = Panel,
+                onSurface = White, onBackground = White, secondary = Sand, onSurfaceVariant = Muted)
+            MaterialTheme(colorScheme = scheme) {
                 Surface(Modifier.fillMaxSize(), color = Navy) { App() }
             }
         }
@@ -884,13 +888,16 @@ class MainActivity : ComponentActivity() {
             topBar = {
                 Surface(color = Navy) {
                     Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal=18.dp, vertical=12.dp), verticalAlignment=Alignment.CenterVertically) {
-                        Box(Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(Teal), contentAlignment=Alignment.Center) {
-                            Icon(Icons.Default.DoneAll, contentDescription=null, tint=Navy)
+                        Box(Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(if(eleganceStyle) Teal.copy(alpha=.16f) else Teal), contentAlignment=Alignment.Center) {
+                            Icon(Icons.Default.DoneAll, contentDescription=null, tint=if(eleganceStyle) Teal else Navy)
                         }
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
-                            Text("NextDo", color=White, fontWeight=FontWeight.ExtraBold, fontSize=20.sp)
-                            Text(if(locked) "ACCESSO PROTETTO" else area.subtitle, color=if(area==NextDoArea.WORK&&!locked) Color(0xFF83B6FF) else Teal, fontSize=10.sp, fontWeight=FontWeight.Bold)
+                            if(eleganceStyle) Row(verticalAlignment=Alignment.CenterVertically) {
+                                Text("Next", color=White, fontWeight=FontWeight.ExtraBold, fontSize=22.sp)
+                                Text("Do", color=Teal, fontWeight=FontWeight.ExtraBold, fontSize=22.sp)
+                            } else Text("NextDo", color=White, fontWeight=FontWeight.ExtraBold, fontSize=20.sp)
+                            Text(if(locked) "ACCESSO PROTETTO" else area.subtitle, color=if(area==NextDoArea.WORK&&!locked) (if(eleganceStyle) Sand else Color(0xFF83B6FF)) else Teal, fontSize=10.sp, fontWeight=FontWeight.Bold)
                         }
                         if (!locked && (t!=null || area!=NextDoArea.HOME)) IconButton(onClick={backArea()},enabled=!busy) { Icon(Icons.Default.ArrowBack,"Indietro") }
                         if (!locked) IconButton(onClick={lockLocal()}) { Icon(Icons.Default.Lock,"Blocca") }
@@ -982,6 +989,18 @@ class MainActivity : ComponentActivity() {
         TravelCard("Applicazione","NextDo "+packageManager.getPackageInfo(packageName,0).versionName) {
             Text("Un’unica app · aree separate",color=Muted)
             Action("Verifica aggiornamenti",!updateBusy&&!busy){checkUpdates(true)}
+        }
+        TravelCard("Aspetto","Scegli lo stile dell’app. La preferenza resta su questo dispositivo.") {
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Elegance Dynamic",fontWeight=FontWeight.SemiBold)
+                    Text(if(eleganceStyle) "Anteprima attiva" else "Stile NextDo classico",color=Muted,fontSize=12.sp)
+                }
+                Switch(checked=eleganceStyle,onCheckedChange={
+                    eleganceStyle=it
+                    getPreferences(MODE_PRIVATE).edit().putBoolean("elegance_dynamic_style",it).apply()
+                })
+            }
         }
         TravelCard("Assistente ChatGPT Work","Un’unica conversazione, configurata nelle impostazioni web dello stesso account.") {
             val base=workConnection?.str("url")?:connection?.str("url")
@@ -1111,7 +1130,7 @@ class MainActivity : ComponentActivity() {
             color=color, fontSize=11.sp, fontWeight=FontWeight.SemiBold)
     }
     @Composable private fun TravelCard(title: String, subtitle: String="", content: @Composable ColumnScope.() -> Unit) {
-        Card(Modifier.fillMaxWidth(),shape=RoundedCornerShape(22.dp),colors=CardDefaults.cardColors(containerColor=Panel)) {
+        Card(Modifier.fillMaxWidth(),shape=RoundedCornerShape(22.dp),colors=CardDefaults.cardColors(containerColor=Panel),border=if(eleganceStyle) androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF364343)) else null) {
             Column(Modifier.padding(17.dp),verticalArrangement=Arrangement.spacedBy(9.dp)) {
                 Text(title,color=White,fontWeight=FontWeight.Bold,fontSize=18.sp)
                 if(subtitle.isNotBlank()) Text(subtitle,color=Muted,fontSize=13.sp,lineHeight=19.sp)
@@ -1189,7 +1208,7 @@ class MainActivity : ComponentActivity() {
         }
     }
     @Composable private fun LockedScreen() {
-        Box(Modifier.fillMaxWidth().height(260.dp).clip(RoundedCornerShape(28.dp)).background(Brush.linearGradient(listOf(Color(0xFF1B5271),Color(0xFF163E4B),Panel))), contentAlignment=Alignment.Center) {
+        Box(Modifier.fillMaxWidth().height(260.dp).clip(RoundedCornerShape(28.dp)).background(Brush.linearGradient(if(eleganceStyle) listOf(Color(0xFF28423F),Color(0xFF1D302F),Panel) else listOf(Color(0xFF1B5271),Color(0xFF163E4B),Panel))), contentAlignment=Alignment.Center) {
             Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)) {
                 Icon(Icons.Default.Fingerprint,null,Modifier.size(64.dp),tint=Teal)
                 Text("La tua organizzazione.",color=White,fontSize=26.sp,fontWeight=FontWeight.ExtraBold)
@@ -1278,9 +1297,9 @@ class MainActivity : ComponentActivity() {
             val now=LocalDate.now(); val start=LocalDate.parse(info.str("start"));val end=LocalDate.parse(info.str("end"))
             when { now<start -> ChronoUnit.DAYS.between(now,start).toString()+" giorni alla partenza";now<=end -> "In viaggio";else -> "Viaggio concluso" }
         } catch(_:Exception) { "Il tuo viaggio" }
-        Box(Modifier.fillMaxWidth().height(258.dp).clip(RoundedCornerShape(26.dp)).background(Brush.linearGradient(listOf(Color(0xFF245D78),Color(0xFF132D42),Color(0xFF91714B))))) {
+        Box(Modifier.fillMaxWidth().height(258.dp).clip(RoundedCornerShape(26.dp)).background(Brush.linearGradient(if(eleganceStyle) listOf(Color(0xFF345854),Color(0xFF20282B),Color(0xFF806653)) else listOf(Color(0xFF245D78),Color(0xFF132D42),Color(0xFF91714B))))) {
             if(bmp!=null) Image(bmp.asImageBitmap(),null,Modifier.matchParentSize(),contentScale=ContentScale.Crop)
-            Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color.Transparent,Color(0xD90B1726)))))
+            Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color.Transparent,if(eleganceStyle) Color(0xE6101619) else Color(0xD90B1726)))))
             Column(Modifier.align(Alignment.BottomStart).padding(20.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
                 Pill(countdown,Sand)
                 Text(info.str("title"),fontSize=32.sp,fontWeight=FontWeight.ExtraBold,color=White,lineHeight=34.sp)
@@ -1296,7 +1315,21 @@ class MainActivity : ComponentActivity() {
     }
     @Composable private fun Home(t: TripPackage) {
         Hero(t)
-        TravelCard("Budget e spese",t.manifest.optJSONObject("budget")?.let{it.str("currency")+" "+it.str("amount")} ?: "Organizza spese previste e pagate"){
+        if(eleganceStyle) {
+            EleganceCountdown(t)
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                Metric(t.days.size.toString(),"Itinerario",Modifier.weight(1f)){section="Oggi"}
+                Metric(t.bookings.size.toString(),"Prenotazioni",Modifier.weight(1f)){section="Prenota"}
+            }
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                Metric(documentMap(t).size.toString(),"Documenti",Modifier.weight(1f)){section="PDF"}
+                Metric("Budget","Spese di viaggio",Modifier.weight(1f)){section="Budget"}
+            }
+        }
+        if(eleganceStyle){
+            EleganceBudget(t){section="Budget"}
+            EleganceTimeline(t){day->selectedDay=day;section="Oggi"}
+        }else TravelCard("Budget e spese",t.manifest.optJSONObject("budget")?.let{it.str("currency")+" "+it.str("amount")} ?: "Organizza spese previste e pagate"){
             Action("Apri budget"){section="Budget"}
         }
         val policies=t.bookings.filter{b->bookingModel(b,t.templates).id=="insurance"||((b.str("kind").isBlank()||b.str("kind")=="other")&&inferBookingKind("",b.str("type"),emptyList())=="insurance")}
@@ -1322,11 +1355,14 @@ class MainActivity : ComponentActivity() {
             Text("Verifica i recapiti e le procedure nelle fonti originali. NextDo mostra solo le informazioni salvate.",color=Muted,fontSize=12.sp)
             Action("Tutte le prenotazioni"){section="Prenota"}
         }
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-            Metric(t.days.size.toString(),"Giornate",Modifier.weight(1f)){section="Oggi"}
-            Metric(t.bookings.size.toString(),"Prenotazioni",Modifier.weight(1f)){section="Prenota"}
-            Metric(documentMap(t).size.toString(),"PDF",Modifier.weight(1f)){section="PDF"}
+        if(!eleganceStyle) {
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                Metric(t.days.size.toString(),"Giornate",Modifier.weight(1f)){section="Oggi"}
+                Metric(t.bookings.size.toString(),"Prenotazioni",Modifier.weight(1f)){section="Prenota"}
+                Metric(documentMap(t).size.toString(),"PDF",Modifier.weight(1f)){section="PDF"}
+            }
         }
+        TravelWeatherCard(t,connection?.str("url"),session,offline){launchExternal("https://open-meteo.com/")}
         val next=t.days.firstOrNull{it.str("date")==selectedDay}
         TravelCard("La prossima tappa",next?.let { listOf(ItalianDateTime.date(it.str("date")),it.str("place"),it.str("headline")).filter{v->v.isNotBlank()}.joinToString(" · ") } ?: "Programma da definire") {
             Action("Vai all’itinerario") { section="Oggi" }

@@ -188,6 +188,21 @@ const NextDoPersonal=(()=>{
     busy=true;try{const data=new FormData();data.append('file',file.files[0]);data.append('confirm',confirmation.value);await api('/backup/import',{method:'POST',body:data});location.reload()}catch(e){report(e)}finally{busy=false}
    },'small'));
   }
+  function personalCalendar(){
+   let month=new Date(),selectedDate=localDay();
+   const panel=el('section',{class:'elegance-extra personal-appearance-details'}),activeItems=(items||[]).filter(x=>x.status!=='done'&&x.due_at);
+   function draw(){
+    const matching=activeItems.filter(x=>String(x.due_at).slice(0,10)===selectedDate);
+    const grid=el('div',{class:'mini-month'},['Lun','Mar','Mer','Gio','Ven','Sab','Dom'].map(w=>node('span','mini-weekday',w)));
+    for(const d of monthDays(month)){
+     const date=localDay(d),events=activeItems.filter(x=>String(x.due_at).slice(0,10)===date);
+     grid.append(el('button',{type:'button',class:'mini-day '+(d.getMonth()!==month.getMonth()?'outside ':'')+(date===localDay()?'today ':'')+(date===selectedDate?'selected-day ':'')+(events.length?'has-events':''),'aria-label':date+': '+events.length+' impegni','aria-pressed':String(date===selectedDate),onclick:()=>{selectedDate=date;month=new Date(d.getFullYear(),d.getMonth(),1);draw()}},[node('span','',String(d.getDate())),el('span',{class:'mini-dots'},[...new Set(events.map(x=>x.status==='review'?'review':x.kind==='deadline'?'deadline':'appointment'))].map(k=>el('span',{class:'mini-dot '+k})))]));
+    }
+    const change=n=>{month=new Date(month.getFullYear(),month.getMonth()+n,1);draw()};
+    panel.replaceChildren(el('div',{class:'card-head'},[node('h2','',month.toLocaleDateString('it-IT',{month:'long',year:'numeric'})),btn('‹',()=>change(-1),'small'),btn('›',()=>change(1),'small')]),grid,node('p','sub',dayFmt(selectedDate)),...matching.map(x=>el('button',{class:'personal-item-row',type:'button',onclick:()=>editItem(x.kind,x)},[node('strong','',x.title),node('span','sub',fmt(x.due_at))])),...(!matching.length?[paragraph('Nessun impegno aperto per questa giornata.')]:[]));
+   }
+   draw();return panel;
+  }
   const selectedKind=kinds.find(x=>x[0]===section);
   if(selectedKind){
    agenda.append(toolbar(btn('← Area personale',()=>{section='home';render(main)},'small'),btn('+ Nuovo',()=>editItem(section),'primary'),btn('Aggiorna',()=>render(main),'small')));
@@ -206,6 +221,7 @@ const NextDoPersonal=(()=>{
   }else{
    shell.append(hero,settings,securitySettings,grid,toolbar(btn('Sposta / riclassifica impegni',transfers,'small'),btn('Backup protetto',protectedBackup,'small')));
    if(items){
+    shell.append(personalCalendar());
     const today=localDay(new Date());
     const alerts=items.filter(x=>x.status!=='done'&&(x.status==='review'||x.priority==='urgent'||(x.due_at&&x.due_at.slice(0,10)<=today)));
     if(alerts.length)shell.append(el('section',{class:'personal-agenda'},[node('h2','','Promemoria'),paragraph(alerts.length+' impegni da verificare, urgenti o in scadenza'),...alerts.slice(0,5).map(x=>el('button',{class:'personal-item-row',type:'button',onclick:()=>editItem(x.kind,x)},[node('strong','',x.title),ico('chevron')]))]));
@@ -251,7 +267,7 @@ const NextDoPersonal=(()=>{
     node('p','','Organizza itinerari, prenotazioni, documenti e ricordi in un unico posto.'),
     el('div',{class:'travel-library-hero-actions'},[btn('+ Nuovo viaggio',newTrip,'primary'),btn('Importa un viaggio',()=>{imports.open=true;imports.scrollIntoView({block:'nearest'})},'small')])
    ]),
-   el('div',{class:'travel-library-hero-side'},[el('span',{class:'travel-library-plane','aria-hidden':'true'},[ico('plane')]),...(next?[node('span','travel-library-next-label',current.length?'VIAGGIO IN CORSO':'PROSSIMA PARTENZA'),node('strong','',next.title),node('span','',tripStatus(next).label)]:[node('span','travel-library-next-label','IL PROSSIMO CAPITOLO'),node('strong','','Pronto a partire?')])])
+   el('div',{class:'travel-library-hero-side'},[el('span',{class:'travel-library-plane','aria-hidden':'true'},[ico('plane')]),...(next?[node('span','travel-library-next-label',current.length?'VIAGGIO IN CORSO':'PROSSIMA PARTENZA'),node('strong','',next.title),node('span','',tripStatus(next).label),btn('Apri viaggio',()=>load(next.id),'primary')]:[node('span','travel-library-next-label','IL PROSSIMO CAPITOLO'),node('strong','','Pronto a partire?')])])
   ]);
   root.append(hero,el('div',{class:'travel-library-stats'},[
    ...[[list.length,'Viaggi totali','plane'],[upcoming.length,'In programma','calendar'],[current.length,'In corso','clock'],[past.length,'Conclusi','check']].map(([n,label,icon])=>el('div',{class:'travel-library-stat'},[ico(icon),el('div',{},[node('strong','',String(n)),node('span','',label)])]))
@@ -750,20 +766,90 @@ const NextDoPersonal=(()=>{
   host.append(card('Diario di bordo',paragraph('Solo il periodo confermato. Cartografia esterna facoltativa. Il backup con diario contiene posizioni private.'),field('Giornata (vuoto = tutte)',day),toolbar(btn('Aggiorna',loadDiary,'primary'),btn('Esporta ZIP con diario',()=>{if(confirm('Il file conterrà la cronologia delle posizioni. Conservarlo in modo sicuro. Continuare?')){const a=el('a',{href:'api/personal/trips/'+encodeURIComponent(tr.id)+'/export?include_timeline=true',download:''});host.append(a);a.click();a.remove()}},'small'),btn('Cancella cronologia',async()=>{if(!confirm('Eliminare la cronologia importata di questo viaggio?'))return;try{await api(url+'/clear',{method:'POST'});if(active())loadDiary()}catch(e){report(e)}},'small'))),out);
   day.addEventListener('change',draw);root.append(host);loadDiary();
  }
+ function tripCountdown(m){
+  const values=(m.bookings||[]).filter(b=>bookingKind(b)==='flight').flatMap(b=>[...(b.lines||[]),...(b.fields||[])].filter(p=>Array.isArray(p)&&/^(data e ora di partenza|data e ora partenza|departure datetime|partenza programmata)$/i.test(String(p[0]).trim())).map(p=>String(p[1]).trim()));
+  const timestamps=[...new Set(values.filter(v=>v.slice(0,10)===m.trip.start&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:\d{2})$/.test(v)&&Number.isFinite(Date.parse(v))).map(v=>Date.parse(v)))].sort((a,b)=>a-b);
+  const target=timestamps.length===1?timestamps[0]:null;
+  const container=el('div',{class:'elegance-extra countdown-strip'});
+  function tick(){
+   if(!container.isConnected||!unlocked||S.view!=='personal')return;
+   const today=localDay(),days=Math.round((Date.parse(m.trip.start+'T12:00:00Z')-Date.parse(today+'T12:00:00Z'))/86400000);
+   const minutes=target==null?null:Math.max(0,Math.ceil((target-Date.now())/60000));
+   if(target!==null&&minutes>0){container.replaceChildren(...[[Math.floor(minutes/1440),'giorni'],[Math.floor(minutes%1440/60),'ore'],[minutes%60,'min']].map(([n,l])=>el('div',{},[node('strong','',String(n)),node('span','',l)])),node('span','countdown-note','Orario da prenotazione con fuso esplicito'))}
+   else if(days>0){container.replaceChildren(el('div',{},[node('strong','',String(days)),node('span','','giorni')]),node('span','countdown-note','Alla data di partenza · orario non verificato'))}
+   else container.replaceChildren(node('strong','',today>m.trip.end?'Viaggio concluso':today===m.trip.start?'Giorno della partenza':'In viaggio'));
+   if(target!==null&&minutes>0)setTimeout(tick,60000);
+  }
+  requestAnimationFrame(tick);return container;
+ }
+ function budgetSummary(m){
+  const b=m.budget;
+  if(!b||!Number.isFinite(Number(b.amount))||Number(b.amount)<=0)return card('Budget e spese',paragraph('Budget non impostato'),btn('Apri budget',()=>switchTab('spese'),'primary'));
+  const limit=Math.round(Number(b.amount)*100);let used=0,missing=0;
+  for(const e of m.expenses||[]){
+   const v=e.currency===b.currency?e.amount:e.base_currency===b.currency?e.base_amount:null;
+   if(v==null||v===''||!Number.isFinite(Number(v)))missing++;else used+=Math.round(Number(v)*100);
+  }
+  const percent=Math.max(0,Math.round(used/limit*100)),money=v=>b.currency+' '+(v/100).toLocaleString('it-IT',{minimumFractionDigits:2,maximumFractionDigits:2});
+  const ring=el('div',{class:'elegance-ring'+(used>limit?' over':'') ,style:'--percent:'+Math.min(100,percent)+'%',role:'img','aria-label':percent+'% del budget impegnato'},[node('strong','',percent+'%')]);
+  return card('Budget e spese',el('div',{class:'elegance-budget'},[ring,el('div',{},[paragraph('Budget: '+money(limit)),node('strong','',(missing?'Residuo parziale: ':'Residuo: ')+money(limit-used)),paragraph('Impegni registrati: '+money(used))])]),...(missing?[paragraph(missing+' spese senza cambio: escluse dal calcolo.')]:[]),...(used>limit?[paragraph('Budget superato.')]:[]),btn('Apri budget',()=>switchTab('spese'),'primary'));
+ }
+ function plannedTimeline(m){
+  const today=localDay(),entries=m.days.slice().sort((a,b)=>a.date.localeCompare(b.date));
+  const upcoming=entries.filter(d=>d.date>=today),visible=(upcoming.length?upcoming:entries).slice(0,5);
+  return card('Timeline del viaggio',...(visible.length?visible.map(d=>el('button',{class:'elegance-timeline-row',type:'button',onclick:()=>{selected=d.date;switchTab('giornata')}},[node('span','timeline-date',dayFmt(d.date)),el('div',{},[node('strong','',[d.place,d.headline].filter(Boolean).join(' · ')||'Programma da definire'),...(m.bookings||[]).filter(b=>String(b.date||'').slice(0,10)===d.date).map(b=>node('p','sub',[b.type,b.title].filter(Boolean).join(' · ')))]),ico('chevron')])):[paragraph('Itinerario non ancora definito.')]),btn('Tutte le giornate',()=>switchTab('giornata'),'small'),btn('Tutte le prenotazioni',()=>switchTab('prenotazioni'),'small'));
+ }
+ function weatherCard(m){
+  const token=generation,id=m.trip.id;
+  const destination=m.days.find(d=>d.date>=localDay()&&d.place)?.place||m.days.find(d=>d.place)?.place||'';
+  const query=input('weather-city','Città di destinazione',destination);
+  query.maxLength=120;
+  const results=el('div',{class:'weather-results'}),out=el('div',{class:'weather-output'});
+  const active=()=>token===generation&&trip?.manifest.trip.id===id&&host.isConnected;
+  let request=0;
+  const value=(n,unit)=>typeof n==='number'&&Number.isFinite(n)?Math.round(n)+unit:'—';
+  const host=card('Meteo a destinazione',paragraph('Ricerca una città e seleziona la località. Solo il nome cercato e le coordinate arrotondate vengono inviati a Open-Meteo.'),field('Località',query),btn('Cerca località',find,'small'),results,out,el('a',{href:'https://open-meteo.com/',target:'_blank',rel:'noopener noreferrer',class:'sub',text:'Dati: Open-Meteo · CC BY 4.0'}));
+  async function find(){
+   const serial=++request;results.replaceChildren();out.replaceChildren(paragraph('Ricerca località…'));
+   try{
+    const r=await api(path+'/weather/search',{method:'POST',body:JSON.stringify({query:query.value.trim()})});
+    if(!active()||serial!==request)return;
+    out.replaceChildren();
+    for(const place of r.places||[])results.append(btn(place.label,()=>forecast(place),'small'));
+    if(!results.children.length)out.append(paragraph('Nessuna località trovata.'));
+   }catch(e){if(active()&&serial===request)out.replaceChildren(paragraph(e.message||'Ricerca non disponibile'))}
+  }
+  async function forecast(place){
+   const serial=++request;out.replaceChildren(paragraph('Aggiornamento previsioni…'));
+   try{
+    const r=await api(path+'/weather/forecast',{method:'POST',body:JSON.stringify({latitude:place.latitude,longitude:place.longitude})});
+    if(!active()||serial!==request)return;
+    const days=(r.days||[]).filter(d=>d.date>=m.trip.start&&d.date<=m.trip.end);
+    out.replaceChildren(el('div',{class:'weather-current'},[node('strong','',value(r.current?.temperature,'°C')),el('div',{},[node('strong','',place.label),paragraph(r.current?.condition),paragraph(r.current?.time?.replace('T',' ')+' · ora locale')])]),paragraph('Aggiornato: '+fmt(r.updated_at)));
+    if(!days.length)out.append(paragraph('Le date del viaggio non rientrano ancora nelle previsioni disponibili.'));
+    else out.append(el('div',{class:'weather-days'},days.map(d=>el('div',{class:'weather-day'},[node('strong','',dayFmt(d.date)),paragraph(d.condition),node('strong','',value(d.min,'°')+' / '+value(d.max,'°')),paragraph('Pioggia: '+value(d.rain,'%'))]))));
+    out.append(btn('Aggiorna previsioni',()=>forecast(place),'small'));
+   }catch(e){if(active()&&serial===request)out.replaceChildren(paragraph(e.message||'Previsioni non disponibili'),btn('Riprova',()=>forecast(place),'small'))}
+  }
+  return host;
+ }
  function show(root){
   const m=trip.manifest,tr=m.trip,st=trip.state;
   const now=new Date(),today=now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0')+'-'+String(now.getDate()).padStart(2,'0'),delta=Math.round((new Date(tr.start+'T12:00:00')-new Date(today+'T12:00:00'))/86400000);
   const status=delta>0?delta+' giorni alla partenza':today<=tr.end?'In viaggio':'Viaggio concluso';
   const hero=el('section',{class:'travel-hero'+(m.cover?' has-photo':'')},[...(m.cover?[el('img',{class:'travel-cover',src:'data:image/jpeg;base64,'+m.cover.jpeg,alt:'Copertina del viaggio'})]:[]),el('div',{class:'travel-hero-inner'},[node('div','travel-kicker','IL TUO VIAGGIO'),node('h2','',tr.title),node('p','',tr.subtitle||''),el('div',{class:'travel-hero-meta'},[node('span','travel-status',status),node('span','',dayFmt(tr.start)+' — '+dayFmt(tr.end))]),toolbar(btn('Oggi / prossima giornata',()=>{selected=m.days.find(d=>d.date>=today)?.date||m.days[0]?.date;switchTab('giornata')},'primary'),btn('Cambia copertina',coverEditor,'small'))]),...(m.cover?[el('div',{class:'travel-credit'},[m.cover.credit||'',m.cover.license?' · '+m.cover.license:'',safeLink(m.cover.source,'Fonte')])]:[])]);
-  root.append(hero);
+  root.append(hero,tripCountdown(m));
   const header=el('nav',{class:'travel-tabs'},[...[['panoramica','Panoramica'],['giornata','Itinerario'],['prenotazioni','Prenotazioni'],['guide','Guide e GPS'],['mappa','Mappa'],['timeline','Diario di bordo'],['spese','Budget'],['documenti','Documenti']].map(([k,l])=>btn(l,()=>switchTab(k),tab===k?'primary':'small')),el('a',{class:'btn small',href:'api/personal/trips/'+encodeURIComponent(tr.id)+'/export',download:'',text:'Esporta ZIP'})]);
   root.append(header);
   if(tab==='panoramica'){
+   const widgets=el('div',{class:'elegance-extra travel-grid'},[budgetSummary(m),plannedTimeline(m)]);
+   root.append(widgets);
    const policies=m.bookings.filter(b=>bookingKind(b)==='insurance'||((!b.kind||b.kind==='other')&&/assicurazion|polizza|insurance/i.test(String(b.type||''))));
    if(policies.length)root.append(el('section',{class:'travel-insurance-quick'},[el('span',{class:'travel-booking-icon'},[bookingIcon('shield')]),el('div',{class:'travel-template-copy'},[node('strong','','Assicurazione viaggio'),paragraph('Polizze e contatti di assistenza a portata di mano')]),...policies.map(b=>toolbar(...bookingDocs(b).map(a=>doc(a.file,a.label)),btn('Apri '+b.title,()=>{focusBooking=b.id;switchTab('prenotazioni')},'small')))]));
    const all=m.days.flatMap(d=>d.checks),checked=Object.values(st.checks).reduce((a,x)=>a+x.length,0),next=m.days.find(d=>d.date>=today)||m.days[0];
    root.append(el('div',{class:'travel-metrics'},[[m.days.length,'Giornate','giornata'],[m.bookings.length,'Prenotazioni','prenotazioni'],[allDocs(m).size,'Documenti','documenti'],[checked+'/'+all.length,'Checklist','giornata']].map(([n,l,k])=>el('button',{class:'travel-metric',onclick:()=>switchTab(k)},[node('strong','',String(n)),node('span','',l)]))));
    root.append(el('div',{class:'travel-grid'},[card('Prossima tappa',paragraph(next?dayFmt(next.date)+' · '+[next.place,next.headline].filter(Boolean).join(' — '):'Da pianificare'),paragraph(next?.description),btn('Apri programma',()=>{selected=next?.date;switchTab('giornata')},'primary')),card('Organizza in pochi passaggi',paragraph('Parti da una conferma di prenotazione, da un PDF o da un testo.'),toolbar(btn('Acquisisci con AI',aiEditor,'primary'),btn('+ Prenotazione',()=>bookingEdit({},-1),'small')),btn('Aggiungi spesa',()=>expenseEditor(),'small')),card('Guide per il viaggio',...m.guides.slice(0,4).map(g=>el('div',{class:'travel-mini'},[node('strong','',g.title),doc(g.doc,'PDF')])),btn('Tutte le guide',()=>switchTab('guide'),'small')),card('Prenotazioni',...m.bookings.slice(0,4).map(b=>el('div',{class:'travel-mini'},[node('strong','',b.title),navLink(b)])),btn('Tutte le prenotazioni',()=>switchTab('prenotazioni'),'small'))]));
+   root.append(weatherCard(m));
   }else if(tab==='timeline'){
    timelineView(root,tr);
   }else if(tab==='mappa'){

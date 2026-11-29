@@ -25,7 +25,8 @@ internal data class WorkItem(val id:Long,val title:String,val kind:String,val pr
     val urgent get()=priority=="high"||priority=="critical"
     val timeLabel get()=if(day.isBlank())"Data da definire" else ItalianDateTime.date(day)+(if(instant.isNotBlank())" · "+ItalianDateTime.dateTime(instant).substringAfter(" ",instant) else if(kind=="appointment")" · orario da definire" else "")
 }
-internal data class WorkAgenda(val items:List<WorkItem>,val today:String,val weekStart:String,val timezone:String,val updated:String,val name:String)
+internal data class WorkProjectSummary(val title:String,val total:Int,val done:Int)
+internal data class WorkAgenda(val items:List<WorkItem>,val today:String,val weekStart:String,val timezone:String,val updated:String,val name:String,val projects:List<WorkProjectSummary>?=null)
 internal class WorkApi(private val base:String){
     private val api=TravelApi(base)
     fun pair(code:String):JSONObject {
@@ -46,17 +47,18 @@ internal class WorkApi(private val base:String){
             after=next
         }while(true)
         val p=first?:error("Agenda non disponibile")
-        return WorkAgenda(items,p.str("today"),p.str("week_start"),p.str("timezone"),p.str("updated_at"),p.str("display_name"))
+        val projects=if(p.has("projects"))p.arr("projects").map{WorkProjectSummary(it.str("title"),it.optInt("total"),it.optInt("done"))}else null
+        return WorkAgenda(items,p.str("today"),p.str("week_start"),p.str("timezone"),p.str("updated_at"),p.str("display_name"),projects)
     }
     fun acknowledge(token:String,id:Long,revision:String)=api.obj("/work/agenda/"+id+"/ack",token,JSONObject().put("revision",revision))
     fun review(token:String,id:Long,revision:String,action:String)=api.obj("/work/agenda/"+id+"/review",token,JSONObject().put("revision",revision).put("action",action))
     fun detail(token:String,id:Long)=api.obj("/work/agenda/"+id,token)
     fun revoke(token:String)=api.obj("/work/revoke",token,JSONObject())
 }
-private val Blue=Color(0xFF83B6FF)
-private val SandWork=Color(0xFFFFD49A)
-private val MutedWork=Color(0xFFADC1D2)
-private val PanelWork=Color(0xFF172B3D)
+private val Blue:Color @Composable get()=if(MaterialTheme.colorScheme.primary==Color(0xFF68C9BC)) Color(0xFF68C9BC) else Color(0xFF83B6FF)
+private val SandWork:Color @Composable get()=MaterialTheme.colorScheme.secondary
+private val MutedWork:Color @Composable get()=MaterialTheme.colorScheme.onSurfaceVariant
+private val PanelWork:Color @Composable get()=MaterialTheme.colorScheme.surface
 private val RedWork=Color(0xFFFF9595)
 internal fun workMatches(t:WorkItem,filter:String):Boolean=when(filter){
     "tasks"->t.kind=="task"
@@ -133,7 +135,7 @@ internal fun WorkScreen(connected:Boolean,agenda:WorkAgenda?,busy:Boolean,error:
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(3.dp)){
             for(i in 0L..6L){
                 val d=monday.plusDays(i);val ds=d.toString();val count=items.count{it.day==ds}
-                TextButton(onClick={chosen=if(chosen==ds)"" else ds;filter="week"},modifier=Modifier.weight(1f).clip(RoundedCornerShape(9.dp)).background(if(chosen==ds||ds==agenda.today)Blue.copy(alpha=.17f) else Color(0xFF203449)),contentPadding=PaddingValues(0.dp)){
+                TextButton(onClick={chosen=if(chosen==ds)"" else ds;filter="week"},modifier=Modifier.weight(1f).clip(RoundedCornerShape(9.dp)).background(if(chosen==ds||ds==agenda.today)Blue.copy(alpha=.17f) else if(Blue==Color(0xFF68C9BC)) MaterialTheme.colorScheme.surfaceVariant else Color(0xFF203449)),contentPadding=PaddingValues(0.dp)){
                     Column(horizontalAlignment=Alignment.CenterHorizontally){
                         Text(d.format(DateTimeFormatter.ofPattern("EEE",Locale.ITALIAN)).take(3),fontSize=9.sp)
                         Text(d.dayOfMonth.toString(),fontWeight=FontWeight.Bold,fontSize=14.sp)

@@ -688,6 +688,16 @@ def register_routes(app,*,user,csrf,conn,data_path,ph):
    r=load(c,owner,tid);m,state,files=read_archive(r["archive"])
    assign_photo(m,target,image)
    return {"revision":save(c,owner,m,state,files,r["revision"])}
+ @app.post("/api/personal/weather/search")
+ def weather_search(req:Request,b:dict):
+  allowed(req,True)
+  from . import travel_weather
+  return travel_weather.search(b)
+ @app.post("/api/personal/weather/forecast")
+ def weather_forecast(req:Request,b:dict):
+  allowed(req,True)
+  from . import travel_weather
+  return travel_weather.forecast(b)
  @app.post("/api/personal/geocode")
  def geocode(req:Request,b:dict):
   owner=allowed(req,True)
