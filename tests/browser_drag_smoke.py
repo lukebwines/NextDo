@@ -119,6 +119,24 @@ def main():
      assert dashboard_page.locator('.archive-results .rowtask',has_text='Dashboard deadline review').count()==1
      assert dashboard_page.locator('.archive-results .rowtask').count()==2
      dashboard_page.get_by_role('button',name='Impostazioni',exact=True).click()
+     # Elegance is opt-in; toggling must preserve data and survive reload.
+     style=dashboard_page.get_by_label('Stile grafico',exact=True)
+     style.wait_for()
+     assert style.input_value()=='classic'
+     style.select_option('elegance')
+     assert dashboard_page.evaluate("document.body.classList.contains('elegance-dynamic')")
+     assert dashboard_page.evaluate("getComputedStyle(document.body).getPropertyValue('--bg').trim()")=='#101619'
+     dashboard_page.get_by_role('button',name='Dashboard',exact=True).click()
+     dashboard_page.reload(wait_until='networkidle')
+     dashboard_page.locator('.mini-day.today').wait_for()
+     assert dashboard_page.evaluate("document.body.classList.contains('elegance-dynamic')")
+     assert dashboard_page.locator('.bento-upcoming',has_text='Dashboard today synthetic').count()==1
+     dashboard_page.get_by_role('button',name='Impostazioni',exact=True).click()
+     style=dashboard_page.get_by_label('Stile grafico',exact=True)
+     assert style.input_value()=='elegance'
+     style.select_option('classic')
+     assert not dashboard_page.evaluate("document.body.classList.contains('elegance-dynamic')")
+     assert dashboard_page.evaluate("getComputedStyle(document.body).getPropertyValue('--bg').trim()")=='#071729'
      dashboard_page.get_by_label('Periodo contatore completate').select_option('7')
      dashboard_page.get_by_role('button',name='Salva periodo').click()
      dashboard_page.get_by_text('Periodo salvato',exact=True).wait_for()
