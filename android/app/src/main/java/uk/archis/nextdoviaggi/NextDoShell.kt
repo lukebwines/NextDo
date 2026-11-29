@@ -90,6 +90,11 @@ private fun StatusTile(label:String,icon:ImageVector,accent:Color,modifier:Modif
 internal fun NextDoDashboard(enabled:Boolean,connected:Boolean,hasOffline:Boolean,agenda:WorkAgenda?,workConnected:Boolean,workBusy:Boolean,workError:String,openWork:(String)->Unit,onDetail:(Long)->Unit,onRefresh:()->Unit,open:(NextDoArea)->Unit) {
     Text("La tua dashboard",fontSize=29.sp,fontWeight=FontWeight.ExtraBold,color=ShellWhite)
     Text(ItalianDateTime.date(LocalDate.now()),color=ShellMuted,fontSize=14.sp)
+    if(MaterialTheme.colorScheme.primary==Color(0xFF68C9BC)&&agenda!=null){
+        val today=runCatching{LocalDate.parse(agenda.today)}.getOrDefault(LocalDate.now())
+        EleganceCalendar(agenda.items.map{t->EleganceCalendarItem(t.day,t.title,t.kind,t.status=="review"){onDetail(t.id)}},today,enabled&&!workBusy)
+        EleganceWorkProgress(agenda,openWork,enabled&&!workBusy)
+    }
     ShellCard("Professionale","Agenda, scadenze e appuntamenti",Icons.Default.Work,WorkBlue,enabled,{open(NextDoArea.WORK)}) {
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)){
             StatusTile("Scadenze",Icons.Default.Event,WorkBlue,Modifier.weight(1f),agenda?.items?.count{it.kind=="task"}?.toString()?:"—",enabled){openWork("tasks")}
@@ -200,6 +205,11 @@ internal fun PersonalLanding(enabled:Boolean,appearance:JSONObject?,connected:Bo
         }
     }
     TextButton(onClick=openTransfers,enabled=enabled&&connected){Text("Sposta / riclassifica impegni sul web",color=PrivateTeal)}
+    if(MaterialTheme.colorScheme.primary==Color(0xFF68C9BC)&&items!=null&&!light){
+        EleganceCalendar(items.filter{it.str("status")!="done"&&it.str("due_at").take(10).matches(Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}"))}.map{x->
+            EleganceCalendarItem(x.str("due_at").take(10),x.str("title"),x.str("kind"),x.str("status")=="review"){openItems(x.str("kind"))}
+        },enabled=enabled)
+    }
     for((key,title,icon) in listOf(
         Triple("task","Attività e promemoria",Icons.Default.Checklist),
         Triple("deadline","Scadenze",Icons.Default.Event),
