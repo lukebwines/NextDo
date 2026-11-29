@@ -240,3 +240,29 @@ body.elegance-dynamic:not(.light) .countdown-strip{display:flex!important;gap:12
 .elegance-progress-grid>div{padding:10px;background:var(--panel2);border-radius:12px}
 .elegance-progress-grid strong{display:block;font-size:22px;color:var(--ink)}
 .elegance-progress-grid progress{width:100%;accent-color:var(--blue)}
+
+/* Weather occupies the empty space below the Elegance budget, or the top of
+   the classic overview. Never duplicate the widget or widen the dashboard. */
+.weather-overview-grid{grid-template-columns:minmax(0,1fr);align-items:start}
+.weather-overview-left{display:flex;flex-direction:column;gap:12px;min-width:0}
+.weather-overview-left>.travel-card{margin-bottom:0}
+.weather-overview-grid{margin-bottom:12px}
+body.elegance-dynamic:not(.light) .weather-overview-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.weather-widget{min-width:0}
+.weather-widget .weather-current{display:flex;gap:10px;flex-wrap:wrap;margin:8px 0}
+.weather-widget .weather-current>strong{font-size:clamp(28px,4vw,36px)}
+.weather-widget .weather-current>div{flex:1;min-width:110px}
+.weather-symbol{display:inline-block;font-size:26px;line-height:1.2}
+.weather-current>.weather-symbol{font-size:42px}
+.weather-widget .weather-days{display:flex;overflow-x:auto;gap:8px;padding:2px 0 8px;scroll-snap-type:x proximity}
+.weather-widget .weather-day{flex:0 0 105px;min-width:105px;scroll-snap-align:start;text-align:center;padding:10px 6px}
+.weather-widget .weather-day>.weather-symbol{display:block;margin:6px auto}
+.weather-widget .weather-day .sub{font-size:11px}
+.weather-widget .weather-day strong{font-size:13px}
+.weather-widget .weather-day>strong:nth-of-type(2){font-size:16px;white-space:nowrap}
+.weather-saved{display:flex;flex-wrap:wrap;gap:5px}
+.weather-search-panel{margin:8px 0}
+.weather-search-panel summary{cursor:pointer;font-size:12px;font-weight:600}
+.weather-search-panel .weather-results{margin:6px 0}
+.weather-actions[hidden]{display:none!important}
+@media(max-width:700px){body.elegance-dynamic:not(.light) .weather-overview-grid{grid-template-columns:minmax(0,1fr)}}
