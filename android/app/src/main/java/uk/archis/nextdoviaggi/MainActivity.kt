@@ -57,12 +57,12 @@ import java.io.File
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
-private val Navy = Color(0xFF0B1726)
-private val Panel = Color(0xFF172B3D)
-private val Teal = Color(0xFF69E0D2)
-private val Sand = Color(0xFFFFD49A)
-private val Muted = Color(0xFFADC1D2)
-private val White = Color(0xFFF3F8FC)
+private val Navy = Color(0xFF101619)
+private val Panel = Color(0xFF20282B)
+private val Teal = Color(0xFF68C9BC)
+private val Sand = Color(0xFFE8DCC6)
+private val Muted = Color(0xFFB7C3C1)
+private val White = Color(0xFFF6F2E9)
 
 class MainActivity : ComponentActivity() {
     private lateinit var vault: Vault
@@ -355,7 +355,7 @@ class MainActivity : ComponentActivity() {
         PdfExport.cleanup(this)
         setContent {
             MaterialTheme(colorScheme = darkColorScheme(primary = Teal, onPrimary = Navy, background = Navy, surface = Panel,
-                onSurface = White, onBackground = White, secondary = Sand, onSurfaceVariant = Muted)) {
+                onSurface = White, onBackground = White, secondary = Sand, onSecondary = Navy, surfaceVariant = Color(0xFF283335), onSurfaceVariant = Muted, outline = Color(0xFF536261), outlineVariant = Color(0xFF364343))) {
                 Surface(Modifier.fillMaxSize(), color = Navy) { App() }
             }
         }
@@ -884,13 +884,16 @@ class MainActivity : ComponentActivity() {
             topBar = {
                 Surface(color = Navy) {
                     Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal=18.dp, vertical=12.dp), verticalAlignment=Alignment.CenterVertically) {
-                        Box(Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(Teal), contentAlignment=Alignment.Center) {
-                            Icon(Icons.Default.DoneAll, contentDescription=null, tint=Navy)
+                        Box(Modifier.size(42.dp).clip(RoundedCornerShape(14.dp)).background(Teal.copy(alpha=.16f)), contentAlignment=Alignment.Center) {
+                            Icon(Icons.Default.DoneAll, contentDescription=null, tint=Teal)
                         }
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
-                            Text("NextDo", color=White, fontWeight=FontWeight.ExtraBold, fontSize=20.sp)
-                            Text(if(locked) "ACCESSO PROTETTO" else area.subtitle, color=if(area==NextDoArea.WORK&&!locked) Color(0xFF83B6FF) else Teal, fontSize=10.sp, fontWeight=FontWeight.Bold)
+                            Row(verticalAlignment=Alignment.CenterVertically) {
+                                Text("Next", color=White, fontWeight=FontWeight.ExtraBold, fontSize=22.sp)
+                                Text("Do", color=Teal, fontWeight=FontWeight.ExtraBold, fontSize=22.sp)
+                            }
+                            Text(if(locked) "ACCESSO PROTETTO" else area.subtitle, color=if(area==NextDoArea.WORK&&!locked) Sand else Teal, fontSize=10.sp, fontWeight=FontWeight.Bold)
                         }
                         if (!locked && (t!=null || area!=NextDoArea.HOME)) IconButton(onClick={backArea()},enabled=!busy) { Icon(Icons.Default.ArrowBack,"Indietro") }
                         if (!locked) IconButton(onClick={lockLocal()}) { Icon(Icons.Default.Lock,"Blocca") }
@@ -1111,7 +1114,7 @@ class MainActivity : ComponentActivity() {
             color=color, fontSize=11.sp, fontWeight=FontWeight.SemiBold)
     }
     @Composable private fun TravelCard(title: String, subtitle: String="", content: @Composable ColumnScope.() -> Unit) {
-        Card(Modifier.fillMaxWidth(),shape=RoundedCornerShape(22.dp),colors=CardDefaults.cardColors(containerColor=Panel)) {
+        Card(Modifier.fillMaxWidth(),shape=RoundedCornerShape(22.dp),colors=CardDefaults.cardColors(containerColor=Panel),border=androidx.compose.foundation.BorderStroke(1.dp, Color(0xFF364343))) {
             Column(Modifier.padding(17.dp),verticalArrangement=Arrangement.spacedBy(9.dp)) {
                 Text(title,color=White,fontWeight=FontWeight.Bold,fontSize=18.sp)
                 if(subtitle.isNotBlank()) Text(subtitle,color=Muted,fontSize=13.sp,lineHeight=19.sp)
@@ -1189,7 +1192,7 @@ class MainActivity : ComponentActivity() {
         }
     }
     @Composable private fun LockedScreen() {
-        Box(Modifier.fillMaxWidth().height(260.dp).clip(RoundedCornerShape(28.dp)).background(Brush.linearGradient(listOf(Color(0xFF1B5271),Color(0xFF163E4B),Panel))), contentAlignment=Alignment.Center) {
+        Box(Modifier.fillMaxWidth().height(260.dp).clip(RoundedCornerShape(28.dp)).background(Brush.linearGradient(listOf(Color(0xFF28423F),Color(0xFF1D302F),Panel))), contentAlignment=Alignment.Center) {
             Column(horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.spacedBy(12.dp)) {
                 Icon(Icons.Default.Fingerprint,null,Modifier.size(64.dp),tint=Teal)
                 Text("La tua organizzazione.",color=White,fontSize=26.sp,fontWeight=FontWeight.ExtraBold)
@@ -1278,9 +1281,9 @@ class MainActivity : ComponentActivity() {
             val now=LocalDate.now(); val start=LocalDate.parse(info.str("start"));val end=LocalDate.parse(info.str("end"))
             when { now<start -> ChronoUnit.DAYS.between(now,start).toString()+" giorni alla partenza";now<=end -> "In viaggio";else -> "Viaggio concluso" }
         } catch(_:Exception) { "Il tuo viaggio" }
-        Box(Modifier.fillMaxWidth().height(258.dp).clip(RoundedCornerShape(26.dp)).background(Brush.linearGradient(listOf(Color(0xFF245D78),Color(0xFF132D42),Color(0xFF91714B))))) {
+        Box(Modifier.fillMaxWidth().height(258.dp).clip(RoundedCornerShape(26.dp)).background(Brush.linearGradient(listOf(Color(0xFF345854),Color(0xFF20282B),Color(0xFF806653))))) {
             if(bmp!=null) Image(bmp.asImageBitmap(),null,Modifier.matchParentSize(),contentScale=ContentScale.Crop)
-            Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color.Transparent,Color(0xD90B1726)))))
+            Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color.Transparent,Color(0xE6101619)))))
             Column(Modifier.align(Alignment.BottomStart).padding(20.dp),verticalArrangement=Arrangement.spacedBy(7.dp)) {
                 Pill(countdown,Sand)
                 Text(info.str("title"),fontSize=32.sp,fontWeight=FontWeight.ExtraBold,color=White,lineHeight=34.sp)
