@@ -53,10 +53,10 @@ internal class WorkApi(private val base:String){
     fun detail(token:String,id:Long)=api.obj("/work/agenda/"+id,token)
     fun revoke(token:String)=api.obj("/work/revoke",token,JSONObject())
 }
-private val Blue=Color(0xFF83B6FF)
-private val SandWork=Color(0xFFFFD49A)
-private val MutedWork=Color(0xFFADC1D2)
-private val PanelWork=Color(0xFF172B3D)
+private val Blue:Color @Composable get()=if(MaterialTheme.colorScheme.primary==Color(0xFF68C9BC)) Color(0xFF68C9BC) else Color(0xFF83B6FF)
+private val SandWork:Color @Composable get()=MaterialTheme.colorScheme.secondary
+private val MutedWork:Color @Composable get()=MaterialTheme.colorScheme.onSurfaceVariant
+private val PanelWork:Color @Composable get()=MaterialTheme.colorScheme.surface
 private val RedWork=Color(0xFFFF9595)
 internal fun workMatches(t:WorkItem,filter:String):Boolean=when(filter){
     "tasks"->t.kind=="task"
@@ -133,7 +133,7 @@ internal fun WorkScreen(connected:Boolean,agenda:WorkAgenda?,busy:Boolean,error:
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(3.dp)){
             for(i in 0L..6L){
                 val d=monday.plusDays(i);val ds=d.toString();val count=items.count{it.day==ds}
-                TextButton(onClick={chosen=if(chosen==ds)"" else ds;filter="week"},modifier=Modifier.weight(1f).clip(RoundedCornerShape(9.dp)).background(if(chosen==ds||ds==agenda.today)Blue.copy(alpha=.17f) else Color(0xFF203449)),contentPadding=PaddingValues(0.dp)){
+                TextButton(onClick={chosen=if(chosen==ds)"" else ds;filter="week"},modifier=Modifier.weight(1f).clip(RoundedCornerShape(9.dp)).background(if(chosen==ds||ds==agenda.today)Blue.copy(alpha=.17f) else if(Blue==Color(0xFF68C9BC)) MaterialTheme.colorScheme.surfaceVariant else Color(0xFF203449)),contentPadding=PaddingValues(0.dp)){
                     Column(horizontalAlignment=Alignment.CenterHorizontally){
                         Text(d.format(DateTimeFormatter.ofPattern("EEE",Locale.ITALIAN)).take(3),fontSize=9.sp)
                         Text(d.dayOfMonth.toString(),fontWeight=FontWeight.Bold,fontSize=14.sp)
