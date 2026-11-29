@@ -288,6 +288,16 @@ def register(app,*,db,mutex,conn,allowed,ph,load,read_archive,save,new_manifest,
     raw=out.getvalue()
     if len(raw)>limit:fail(413,"Archivio offline oltre 32 MB")
    return Response(raw,media_type="application/zip",headers={"Cache-Control":"no-store","X-NextDo-Revision":str(r["revision"]),"X-NextDo-Snapshot":snapshot(c,owner,r,include_timeline,catalog),"X-NextDo-Archive-SHA256":hashlib.sha256(raw).hexdigest()})
+ @app.post("/api/mobile/v1/weather/search")
+ def weather_search(req:Request,b:dict):
+  auth(req)
+  from . import travel_weather
+  return travel_weather.search(b)
+ @app.post("/api/mobile/v1/weather/forecast")
+ def weather_forecast(req:Request,b:dict):
+  auth(req)
+  from . import travel_weather
+  return travel_weather.forecast(b)
  @app.get("/api/mobile/v1/exchange-rates")
  def exchange_rates_mobile(req:Request):
   from . import personal_travel_tools as tools
