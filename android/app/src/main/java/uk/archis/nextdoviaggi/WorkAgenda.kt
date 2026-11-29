@@ -25,7 +25,8 @@ internal data class WorkItem(val id:Long,val title:String,val kind:String,val pr
     val urgent get()=priority=="high"||priority=="critical"
     val timeLabel get()=if(day.isBlank())"Data da definire" else ItalianDateTime.date(day)+(if(instant.isNotBlank())" · "+ItalianDateTime.dateTime(instant).substringAfter(" ",instant) else if(kind=="appointment")" · orario da definire" else "")
 }
-internal data class WorkAgenda(val items:List<WorkItem>,val today:String,val weekStart:String,val timezone:String,val updated:String,val name:String)
+internal data class WorkProjectSummary(val title:String,val total:Int,val done:Int)
+internal data class WorkAgenda(val items:List<WorkItem>,val today:String,val weekStart:String,val timezone:String,val updated:String,val name:String,val projects:List<WorkProjectSummary>?=null)
 internal class WorkApi(private val base:String){
     private val api=TravelApi(base)
     fun pair(code:String):JSONObject {
@@ -46,7 +47,8 @@ internal class WorkApi(private val base:String){
             after=next
         }while(true)
         val p=first?:error("Agenda non disponibile")
-        return WorkAgenda(items,p.str("today"),p.str("week_start"),p.str("timezone"),p.str("updated_at"),p.str("display_name"))
+        val projects=if(p.has("projects"))p.arr("projects").map{WorkProjectSummary(it.str("title"),it.optInt("total"),it.optInt("done"))}else null
+        return WorkAgenda(items,p.str("today"),p.str("week_start"),p.str("timezone"),p.str("updated_at"),p.str("display_name"),projects)
     }
     fun acknowledge(token:String,id:Long,revision:String)=api.obj("/work/agenda/"+id+"/ack",token,JSONObject().put("revision",revision))
     fun review(token:String,id:Long,revision:String,action:String)=api.obj("/work/agenda/"+id+"/review",token,JSONObject().put("revision",revision).put("action",action))
