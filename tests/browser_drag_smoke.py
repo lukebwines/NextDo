@@ -208,6 +208,17 @@ def main():
      assert not card.locator('.weather-search-panel').is_visible()
      assert not card.locator('.weather-full-content').is_visible()
      assert card.bounding_box()['height']<=210
+     next_card=weather_page.locator('.classic-weather-next')
+     assert next_card.is_visible()
+     assert abs(card.bounding_box()['y']-next_card.bounding_box()['y'])<=2
+     assert next_card.bounding_box()['x']>=card.bounding_box()['x']+card.bounding_box()['width']
+     assert weather_page.locator('.travel-overview-actions .elegance-extra').is_hidden()
+     weather_page.evaluate("document.body.classList.add('elegance-dynamic')")
+     assert next_card.is_hidden()
+     assert weather_page.locator('.travel-overview-actions .elegance-extra').is_visible()
+     weather_page.evaluate("document.body.classList.add('light')")
+     assert next_card.is_visible()
+     weather_page.evaluate("document.body.classList.remove('light','elegance-dynamic')")
      card.get_by_text('Previsioni complete',exact=True).click()
      assert card.locator('.weather-full-content').is_visible()
      assert card.locator('.weather-full-content .weather-day').count()==9
@@ -218,6 +229,7 @@ def main():
      card.get_by_role('button',name='Impostazioni meteo').click()
      assert not card.locator('input[name="weather-city"]').is_visible()
      weather_page.set_viewport_size({'width':390,'height':844})
+     assert next_card.bounding_box()['y']>=card.bounding_box()['y']+card.bounding_box()['height']
      assert weather_page.evaluate('document.documentElement.scrollWidth <= window.innerWidth+1')
      weather_page.close()
      page=browser.new_page(viewport={'width':1365,'height':930})

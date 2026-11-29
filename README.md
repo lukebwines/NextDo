@@ -1,5 +1,8 @@
 # NextDo — Home Assistant add-on
 
+## 0.2.24-test — Meteo e prossima tappa (web)
+Nel tema classico e chiaro il meteo compatto è affiancato alla prossima tappa. Layout Elegance invariato, impilamento su mobile. Nessuna modifica ad Android, API o preferenze salvate.
+
 ## 0.2.23-test — Meteo compatto (Android 0.2.18-test)
 Meteo compatto: cinque giornate, icone, previsioni complete espandibili e impostazioni raccolte nell’ingranaggio. Preferenze già salvate mantenute. Aggiornare prima NextDo Web 0.2.23-test.
 Nessuna modifica alla persistenza, ai dati o al servizio meteo. Collaudo visivo necessario.
