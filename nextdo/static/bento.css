@@ -206,3 +206,13 @@ body.elegance-dynamic:not(.light) .travel-timeline{border-left-color:#68c9bc80}
 body.elegance-dynamic:not(.light) .travel-timeline .travel-card:before{background:#68c9bc;box-shadow:0 0 0 4px #68c9bc22}
 body.elegance-dynamic:not(.light) .travel-shell .travel-library-hero .btn.primary{background:#68c9bc;border-color:#68c9bc;color:#101619}
 @media(prefers-reduced-motion:reduce){body.elegance-dynamic:not(.light) .travel-metric{transition:none}}
+
+/* Destination forecasts: shared responsive cards, no animation needed. */
+.weather-results{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.weather-current{display:flex;align-items:center;gap:16px;margin:14px 0}
+.weather-current>strong{font-size:clamp(28px,5vw,40px);color:var(--travel-accent,var(--blue));white-space:nowrap}
+.weather-current .sub{margin:4px 0}
+.weather-days{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,125px),1fr));gap:8px;margin:12px 0}
+.weather-day{border:1px solid var(--stroke);border-radius:14px;padding:12px;background:var(--panel2);min-width:0}
+.weather-day .sub{margin:4px 0;font-size:12px}
+.weather-day>strong:nth-of-type(2){font-size:19px;color:var(--travel-accent,var(--blue))}
