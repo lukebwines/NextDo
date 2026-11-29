@@ -120,7 +120,12 @@ internal fun EleganceTimeline(t:TripPackage,open:(String)->Unit){
                 Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(scheme.surfaceVariant).clickable{open(d.str("date"))}.padding(12.dp),horizontalArrangement=Arrangement.spacedBy(10.dp),verticalAlignment=Alignment.CenterVertically){
                     Box(Modifier.width(3.dp).height(36.dp).background(scheme.primary))
                     Text(ItalianDateTime.date(d.str("date")),fontSize=12.sp,color=scheme.primary)
-                    Text(listOf(d.str("place"),d.str("headline")).filter{it.isNotBlank()}.joinToString(" · ").ifBlank{"Programma da definire"},Modifier.weight(1f),fontWeight=FontWeight.SemiBold,fontSize=13.sp)
+                    Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(3.dp)){
+                        Text(listOf(d.str("place"),d.str("headline")).filter{it.isNotBlank()}.joinToString(" · ").ifBlank{"Programma da definire"},fontWeight=FontWeight.SemiBold,fontSize=13.sp)
+                        t.bookings.filter{it.str("date").take(10)==d.str("date")}.forEach{b->
+                            Text(listOf(b.str("type"),b.str("title")).filter{it.isNotBlank()}.joinToString(" · "),fontSize=12.sp,color=scheme.onSurfaceVariant)
+                        }
+                    }
                 }
             }
         }
