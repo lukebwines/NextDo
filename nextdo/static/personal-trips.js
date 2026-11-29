@@ -766,6 +766,22 @@ const NextDoPersonal=(()=>{
   host.append(card('Diario di bordo',paragraph('Solo il periodo confermato. Cartografia esterna facoltativa. Il backup con diario contiene posizioni private.'),field('Giornata (vuoto = tutte)',day),toolbar(btn('Aggiorna',loadDiary,'primary'),btn('Esporta ZIP con diario',()=>{if(confirm('Il file conterrà la cronologia delle posizioni. Conservarlo in modo sicuro. Continuare?')){const a=el('a',{href:'api/personal/trips/'+encodeURIComponent(tr.id)+'/export?include_timeline=true',download:''});host.append(a);a.click();a.remove()}},'small'),btn('Cancella cronologia',async()=>{if(!confirm('Eliminare la cronologia importata di questo viaggio?'))return;try{await api(url+'/clear',{method:'POST'});if(active())loadDiary()}catch(e){report(e)}},'small'))),out);
   day.addEventListener('change',draw);root.append(host);loadDiary();
  }
+ function tripCountdown(m){
+  const values=(m.bookings||[]).filter(b=>bookingKind(b)==='flight').flatMap(b=>[...(b.lines||[]),...(b.fields||[])].filter(p=>Array.isArray(p)&&/^(data e ora di partenza|data e ora partenza|departure datetime|partenza programmata)$/i.test(String(p[0]).trim())).map(p=>String(p[1]).trim()));
+  const timestamps=[...new Set(values.filter(v=>v.slice(0,10)===m.trip.start&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:\d{2})$/.test(v)&&Number.isFinite(Date.parse(v))).map(v=>Date.parse(v)))].sort((a,b)=>a-b);
+  const target=timestamps.length===1?timestamps[0]:null;
+  const container=el('div',{class:'elegance-extra countdown-strip'});
+  function tick(){
+   if(!container.isConnected||!unlocked||S.view!=='personal')return;
+   const today=localDay(),days=Math.round((Date.parse(m.trip.start+'T12:00:00Z')-Date.parse(today+'T12:00:00Z'))/86400000);
+   const minutes=target==null?null:Math.max(0,Math.ceil((target-Date.now())/60000));
+   if(target!==null&&minutes>0){container.replaceChildren(...[[Math.floor(minutes/1440),'giorni'],[Math.floor(minutes%1440/60),'ore'],[minutes%60,'min']].map(([n,l])=>el('div',{},[node('strong','',String(n)),node('span','',l)])),node('span','countdown-note','Orario da prenotazione con fuso esplicito'))}
+   else if(days>0){container.replaceChildren(el('div',{},[node('strong','',String(days)),node('span','','giorni')]),node('span','countdown-note','Alla data di partenza · orario non verificato'))}
+   else container.replaceChildren(node('strong','',today>m.trip.end?'Viaggio concluso':today===m.trip.start?'Giorno della partenza':'In viaggio'));
+   if(target!==null&&minutes>0)setTimeout(tick,60000);
+  }
+  requestAnimationFrame(tick);return container;
+ }
  function budgetSummary(m){
   const b=m.budget;
   if(!b||!Number.isFinite(Number(b.amount))||Number(b.amount)<=0)return card('Budget e spese',paragraph('Budget non impostato'),btn('Apri budget',()=>switchTab('spese'),'primary'));
@@ -822,7 +838,7 @@ const NextDoPersonal=(()=>{
   const now=new Date(),today=now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0')+'-'+String(now.getDate()).padStart(2,'0'),delta=Math.round((new Date(tr.start+'T12:00:00')-new Date(today+'T12:00:00'))/86400000);
   const status=delta>0?delta+' giorni alla partenza':today<=tr.end?'In viaggio':'Viaggio concluso';
   const hero=el('section',{class:'travel-hero'+(m.cover?' has-photo':'')},[...(m.cover?[el('img',{class:'travel-cover',src:'data:image/jpeg;base64,'+m.cover.jpeg,alt:'Copertina del viaggio'})]:[]),el('div',{class:'travel-hero-inner'},[node('div','travel-kicker','IL TUO VIAGGIO'),node('h2','',tr.title),node('p','',tr.subtitle||''),el('div',{class:'travel-hero-meta'},[node('span','travel-status',status),node('span','',dayFmt(tr.start)+' — '+dayFmt(tr.end))]),toolbar(btn('Oggi / prossima giornata',()=>{selected=m.days.find(d=>d.date>=today)?.date||m.days[0]?.date;switchTab('giornata')},'primary'),btn('Cambia copertina',coverEditor,'small'))]),...(m.cover?[el('div',{class:'travel-credit'},[m.cover.credit||'',m.cover.license?' · '+m.cover.license:'',safeLink(m.cover.source,'Fonte')])]:[])]);
-  root.append(hero);
+  root.append(hero,tripCountdown(m));
   const header=el('nav',{class:'travel-tabs'},[...[['panoramica','Panoramica'],['giornata','Itinerario'],['prenotazioni','Prenotazioni'],['guide','Guide e GPS'],['mappa','Mappa'],['timeline','Diario di bordo'],['spese','Budget'],['documenti','Documenti']].map(([k,l])=>btn(l,()=>switchTab(k),tab===k?'primary':'small')),el('a',{class:'btn small',href:'api/personal/trips/'+encodeURIComponent(tr.id)+'/export',download:'',text:'Esporta ZIP'})]);
   root.append(header);
   if(tab==='panoramica'){
