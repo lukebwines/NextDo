@@ -146,6 +146,24 @@ def main():
      dashboard_page.locator('.archive-results .rowtask',has_text='Dashboard completed appointment').wait_for()
      assert dashboard_page.locator('.archive-results .rowtask',has_text='Dashboard deadline review').count()==1
      assert dashboard_page.locator('.archive-results .rowtask').count()==2
+     with appmod.conn() as db:
+      uid=db.execute("SELECT id FROM users WHERE username='admin'").fetchone()[0]
+      db.executemany("INSERT INTO tasks(title,owner_id,scope,kind,status) VALUES(?,?,'personal','task','todo')",[(f'Paged synthetic {i:03d}',uid) for i in range(511)])
+     dashboard_page.get_by_role('button',name='Aggiorna dati',exact=True).click()
+     dashboard_page.get_by_role('button',name='Attività e scadenze',exact=True).click()
+     dashboard_page.get_by_label('Cerca attività',exact=True).fill('Paged synthetic')
+     dashboard_page.get_by_text('511 elementi',exact=True).wait_for()
+     assert dashboard_page.locator('main .rowtask',has_text='Paged synthetic').count()==50
+     dashboard_page.get_by_role('button',name='Successiva →',exact=True).click()
+     assert dashboard_page.get_by_text('Pagina 2 di 11',exact=True).is_visible()
+     dashboard_page.get_by_role('button',name='Aggiorna dati',exact=True).click()
+     dashboard_page.get_by_text('Pagina 2 di 11',exact=True).wait_for()
+     dashboard_page.get_by_label('Cerca attività',exact=True).fill('Paged synthetic 510')
+     assert dashboard_page.locator('main .rowtask',has_text='Paged synthetic 510').count()==1
+     with appmod.conn() as db:
+      db.execute("DELETE FROM tasks WHERE title LIKE 'Paged synthetic %'")
+     dashboard_page.get_by_role('button',name='Aggiorna dati',exact=True).click()
+     dashboard_page.get_by_text('0 elementi',exact=True).wait_for()
      dashboard_page.get_by_role('button',name='Impostazioni',exact=True).click()
      # Elegance is opt-in; toggling must preserve data and survive reload.
      style=dashboard_page.get_by_label('Stile grafico',exact=True)

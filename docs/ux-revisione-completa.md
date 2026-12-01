@@ -58,3 +58,6 @@ Lettura esplicita compatibile con i client precedenti, ricerca per titolo e desc
 
 ## Settima tranche – storico notifiche Android
 Registro locale cifrato di invii a NotificationManager, distinto per area e consultabile in Impostazioni dopo sblocco. Solo data e categoria; nessun titolo, descrizione, identificativo o token. Massimo 200 eventi per area negli ultimi 30 giorni; cancellazione quando si disabilita o sostituisce l'associazione avvisi. Nessuna attestazione di consegna o visualizzazione; esclusi gli allarmi di prova. Compilazione e verifiche da eseguire.
+
+## Ottava tranche – prestazioni liste
+Paginazione visuale di 50 elementi nelle liste professionali e personali, conteggi e operazioni sulla selezione completa, pagina professionale mantenuta dopo refresh e azzerata al cambio filtri. Richieste indipendenti di refresh in parallelo. Verifica Chromium con 511 righe sintetiche, ricerca dell'ultima e persistenza pagina. Resta il caricamento completo dei metadati professionali per calendario e statistiche: non dichiarare verificata la latenza su Raspberry con archivi di produzione molto grandi.

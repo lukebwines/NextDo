@@ -302,6 +302,7 @@ const NextDoPersonal=(()=>{
     status.setAttribute('aria-label','Filtra gli impegni per stato');
     const results=el('div',{class:'personal-agenda-results'});
     const normalize=value=>String(value||'').normalize('NFD').replace(/\p{M}/gu,'').toLocaleLowerCase('it');
+    let resultPage=1;const pageSize=50;
     function showItems(){
      const q=normalize(search.value.trim());
      const matches=rows.filter(x=>
@@ -310,14 +311,16 @@ const NextDoPersonal=(()=>{
      );
      results.replaceChildren();
      if(!matches.length)results.append(paragraph('Nessun impegno corrispondente.'));
-     for(const x of matches){
+     const pageCount=Math.max(1,Math.ceil(matches.length/pageSize));resultPage=Math.min(Math.max(1,resultPage),pageCount);
+     for(const x of matches.slice((resultPage-1)*pageSize,resultPage*pageSize)){
       const statusLabel={review:'Da verificare',todo:'Da fare',done:'Completato'}[x.status];
       results.append(el('div',{class:'personal-agenda-row'},[el('button',{class:'personal-item-row',type:'button',onclick:()=>editItem(x.kind,x)},[
        el('div',{},[node('strong','',x.title),node('p','sub',x.kind==='note'?(x.description||'Nota libera').slice(0,160):[x.due_at?fmt(x.due_at):'Senza data',statusLabel,x.recurrence&&x.recurrence!=='none'?'Ricorrente':'',x.snoozed_until?'Rinviato: '+fmt(x.snoozed_until):'',x.priority==='urgent'?'Urgente':''].filter(Boolean).join(' · '))]),ico('chevron')]),...(x.kind!=='note'&&x.status!=='done'?[btn('Riprogramma',()=>rescheduleItem(x),'small')]:[])]));
      }
+     if(pageCount>1){const prev=btn('← Precedente',()=>{resultPage--;showItems()},'small'),next=btn('Successiva →',()=>{resultPage++;showItems()},'small');prev.disabled=resultPage===1;next.disabled=resultPage===pageCount;results.append(toolbar(prev,paragraph('Pagina '+resultPage+' di '+pageCount+' · '+matches.length+' elementi'),next))}
     }
-    search.addEventListener('input',showItems);
-    status.addEventListener('change',showItems);
+    search.addEventListener('input',()=>{resultPage=1;showItems()});
+    status.addEventListener('change',()=>{resultPage=1;showItems()});
     agenda.append(section==='note'?toolbar(search):toolbar(search,status),results);
     showItems();
    }
