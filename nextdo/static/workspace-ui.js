@@ -181,6 +181,8 @@ const NextDoWorkspace=(()=>{
    viewbar.append(view);
   }
   panel.append(viewbar);
+  const bulkRows=S.tasks.filter(t=>t.project_id===current.id&&t.can_bulk===true);
+  if(bulkRows.length)viewbar.append(opt('Operazioni massive',()=>bulkTaskForm(bulkRows),'small'));
   if(S.projectMode==='gantt'){
    panel.append(NextDoGantt.render(current));
    main.append(panel);

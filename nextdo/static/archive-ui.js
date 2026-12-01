@@ -46,6 +46,7 @@ const NextDoArchive=(()=>{
     const max=Math.max(1,Math.ceil(res.total/res.page_size));
     if(page>max){page=max;return load()}
     results.replaceChildren(el('div',{class:'archive-result-head'},[node('strong','',res.total+' attività nello storico'),node('span','sub','Pagina '+page+' di '+max)]));
+    if(res.items.some(t=>t.can_bulk===true))results.append(btn('Riapertura massiva · pagina',()=>bulkTaskForm(res.items,'reopen'),'small'));
     for(const t of res.items){
      const row=taskrow(t);const date=node('span','archive-completion','Completata: '+(t.completed_at?fmt(t.completed_at):'data non disponibile'));
      row.querySelector('.taskmain').append(date);results.append(row)

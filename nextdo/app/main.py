@@ -4,7 +4,7 @@ import csv, io, json, os, re, secrets, shutil, sqlite3, tempfile, unicodedata, z
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone, date
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Literal
 from zoneinfo import ZoneInfo
 from argon2 import PasswordHasher
 from argon2.exceptions import VerifyMismatchError, VerificationError
@@ -157,8 +157,11 @@ def accessible(c,u,t,write=False):
 def can_edit(c,u,t):
  return workspace.can_write(c,u,t)
 
+def bulk_allowed(c,u,t):
+ return t['kind'] in ('task','appointment') and t['status']!='review' and t['completion_mode']=='global' and t['recurrence']=='none' and workspace.can_finish(c,u,t)
+
 def taskdetail(c,t,u=None):
- d=dict(t);d['work_revision']=work_mobile.revision(t);d['work_acknowledged']=work_mobile.seen(c,u,t) is not None if u and t['kind'] in ('task','appointment') else False;d['labels']=json.loads(d['labels'] or '[]');d['courses']=[dict(r) for r in c.execute('SELECT c.id,c.code,c.name,tc.done FROM task_courses tc JOIN courses c ON c.id=tc.course_id WHERE tc.task_id=? ORDER BY c.code',(t['id'],))];d['external_progress']=[dict(r) for r in c.execute('SELECT course_id,status,updated_at,source FROM external_course_progress WHERE task_id=?',(t['id'],))];d['reminders']=[r['minutes_before'] for r in c.execute('SELECT minutes_before FROM reminders WHERE task_id=?',(t['id'],))];d['attachments']=[dict(r) for r in c.execute('SELECT id,filename,mime,size FROM attachments WHERE task_id=?',(t['id'],))];d['can_edit']=workspace.can_write(c,u,t) if u else False;d['can_move']=workspace.can_move(c,u,t) if u else False;d['can_complete']=(t['status']!='review' and (workspace.can_finish(c,u,t) or (t['completion_mode']=='per_course' and bool(c.execute('SELECT 1 FROM task_courses tc JOIN course_assignees ca ON ca.course_id=tc.course_id WHERE tc.task_id=? AND ca.user_id=? LIMIT 1',(t['id'],u['id'])).fetchone())))) if u else False;d.update(work_mobile.review_options(c,u,t) if u else {'can_confirm_review':False,'can_complete_review':False});return d
+ d=dict(t);d['work_revision']=work_mobile.revision(t);d['work_acknowledged']=work_mobile.seen(c,u,t) is not None if u and t['kind'] in ('task','appointment') else False;d['labels']=json.loads(d['labels'] or '[]');d['courses']=[dict(r) for r in c.execute('SELECT c.id,c.code,c.name,tc.done FROM task_courses tc JOIN courses c ON c.id=tc.course_id WHERE tc.task_id=? ORDER BY c.code',(t['id'],))];d['external_progress']=[dict(r) for r in c.execute('SELECT course_id,status,updated_at,source FROM external_course_progress WHERE task_id=?',(t['id'],))];d['reminders']=[r['minutes_before'] for r in c.execute('SELECT minutes_before FROM reminders WHERE task_id=?',(t['id'],))];d['attachments']=[dict(r) for r in c.execute('SELECT id,filename,mime,size FROM attachments WHERE task_id=?',(t['id'],))];d['can_edit']=workspace.can_write(c,u,t) if u else False;d['can_move']=workspace.can_move(c,u,t) if u else False;d['can_complete']=(t['status']!='review' and (workspace.can_finish(c,u,t) or (t['completion_mode']=='per_course' and bool(c.execute('SELECT 1 FROM task_courses tc JOIN course_assignees ca ON ca.course_id=tc.course_id WHERE tc.task_id=? AND ca.user_id=? LIMIT 1',(t['id'],u['id'])).fetchone())))) if u else False;d.update(work_mobile.review_options(c,u,t) if u else {'can_confirm_review':False,'can_complete_review':False});d['can_bulk']=bool(u and bulk_allowed(c,u,t));return d
 
 def check_course_code(code):
  # Historical INCA rule: M followed by 2-3 alphanumerics, including MM? and M??R.
@@ -178,7 +181,11 @@ def home():
 @app.get('/api/build')
 def build_details(req:Request):
  user(req)
- return {'version':'0.2.25','assets':asset_versions()}
+ try:
+  match=re.search(r'^version:\s*["\x27]?([0-9]+(?:\.[0-9]+){2}(?:[-.][A-Za-z0-9.-]+)?)', (ROOT/'config.yaml').read_text(encoding='utf-8'), re.M)
+  version=match.group(1) if match else 'non disponibile'
+ except OSError:version='non disponibile'
+ return {'version':version,'assets':asset_versions()}
 @app.get('/api/setup')
 def setup():
  with conn() as c:count=c.execute('SELECT COUNT(*) FROM users').fetchone()[0]
@@ -605,6 +612,29 @@ def complete_task_course(c,u,tid,cid):
  return {'ok':True}
 
 
+class BulkStatusItem(BaseModel, extra='forbid'):
+ id:int=Field(gt=0)
+ revision:str=Field(pattern=r'^[a-f0-9]{64}$')
+
+class BulkStatus(BaseModel, extra='forbid'):
+ action:Literal['complete','reopen']
+ items:list[BulkStatusItem]=Field(min_length=1,max_length=100)
+
+@app.post('/api/tasks/bulk-status')
+def bulk_status(b:BulkStatus,req:Request):
+ u=user(req);csrf(req)
+ ids=[x.id for x in b.items]
+ if len(ids)!=len(set(ids)):err(400,'Selezione duplicata')
+ with conn() as c:
+  c.execute('BEGIN IMMEDIATE')
+  for entry in b.items:
+   t=c.execute('SELECT * FROM tasks WHERE id=?',(entry.id,)).fetchone()
+   if not t or not accessible(c,u,t):err(404,'Una voce non è più disponibile; nessuna modifica applicata')
+   if not bulk_allowed(c,u,t):err(403,'Una voce non è autorizzata per la modifica massiva')
+   if entry.revision!=work_mobile.revision(t) or (t['status']=='done')!=(b.action=='reopen'):err(409,'Una voce è cambiata; ricaricare la selezione')
+  for tid in ids:toggle_task(c,u,tid)
+ return {'updated':len(ids)}
+
 @app.post('/api/tasks/{tid}/toggle')
 def toggle(tid:int,req:Request):
  u=user(req);csrf(req)
@@ -687,15 +717,36 @@ def extract(b:ExtractIn,req:Request):
  # Ambiguities are never silently resolved; user must review suggestions.
  return {'title':next((line.strip()[:250] for line in s.splitlines() if line.strip()),s[:250]),'description':s,'detected_dates':list(dict.fromkeys(dates)),'priority':priority,'recurrence':recurrence,'needs_confirmation':True,'warning':'Verificare e confermare sempre date e priorità suggerite.'}
 
+def visible_notice(c,u,row):
+ if row['task_id'] is None:return True
+ t=c.execute('SELECT * FROM tasks WHERE id=?',(row['task_id'],)).fetchone()
+ return bool(t and accessible(c,u,t))
+
 @app.get('/api/notifications')
 def notifications(req:Request):
  u=user(req)
- with conn() as c:return [dict(r) for r in c.execute('SELECT * FROM notifications WHERE user_id=? ORDER BY id DESC LIMIT 100',(u['id'],))]
+ with conn() as c:return [dict(r) for _,r in zip(range(100),(r for r in c.execute('SELECT * FROM notifications WHERE user_id=? ORDER BY id DESC',(u['id'],)) if visible_notice(c,u,r)))]
+
+@app.get('/api/notifications/history')
+def notification_history(req:Request,before:int=0):
+ u=user(req)
+ if before<0:err(400,'Cursore non valido')
+ with conn() as c:
+  rows=[];unread=0
+  for r in c.execute('SELECT * FROM notifications WHERE user_id=? ORDER BY id DESC',(u['id'],)):
+   if not visible_notice(c,u,r):continue
+   if not r['seen']:unread+=1
+   if (not before or r['id']<before) and len(rows)<51:rows.append(dict(r))
+ return {'items':rows[:50],'unread':unread,'next_before':rows[49]['id'] if len(rows)>50 else None}
+
 @app.post('/api/notifications/{nid}/read')
 def read_notification(nid:int,req:Request):
  u=user(req);csrf(req)
- with conn() as c:c.execute('UPDATE notifications SET seen=1 WHERE id=? AND user_id=?',(nid,u['id']))
- return {'ok':True}
+ with conn() as c:
+  r=c.execute('SELECT * FROM notifications WHERE id=? AND user_id=?',(nid,u['id'])).fetchone()
+  if not r or not visible_notice(c,u,r):err(404,'Promemoria non disponibile')
+  c.execute('UPDATE notifications SET seen=1 WHERE id=? AND user_id=?',(nid,u['id']))
+ return {'ok':True'}
 @app.post('/api/reminders/process')
 def reminders_process(req:Request):
  u=user(req);csrf(req)

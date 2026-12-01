@@ -47,3 +47,8 @@ Tipo autonomo `note` nella tabella personale già esistente, senza nuova migrazi
 - Riprogrammazione personale rapida Android dalla lista, endpoint con confronto della data precedente, senza modificare titolo o descrizione; conferma di annullamento anche nell'editor personale.
 - Filtri professionali preservati dopo refresh della stessa lista, azzerati all'apertura esplicita di una nuova vista.
 - Bozze delle note giornaliere di viaggio in memoria mentre l'area è sbloccata: conservazione tra schede, giorni e refresh; avviso prima di uscire, cancellazione a blocco/sospensione, conflitto remoto esplicitamente confermato. Nessuna persistenza locale di testi privati. Verifiche automatiche ancora necessarie.
+
+## Quinta tranche
+- Completamento e riapertura massivi per liste, progetti e pagina archivio. Limite 100, selezione esplicita, permessi, revisione e transazione atomica. Escluse voci da verificare, ricorrenze e completamento per singolo CdS. Nessuna eliminazione massiva introdotta.
+- Storico dei promemoria professionali effettivamente registrati dal server, con paginazione e lettura; controllo dei permessi correnti. Non è lo storico delle notifiche Android visualizzate, che resta da implementare. Nessuna modifica alla frequenza di elaborazione promemoria.
+- Versione dell'API build ricavata da config.yaml, incluso nell'immagine, evitando il numero fisso obsoleto.
