@@ -406,6 +406,16 @@ def main():
      personal_dialog.get_by_role('button',name='Salva',exact=True).click()
      personal_dialog.wait_for(state='detached')
      assert weather_page.locator('.weather-widget').is_visible()
+     weather_page.get_by_role('button',name='+ Prenotazione',exact=True).click()
+     booking_dialog=weather_page.get_by_role('dialog',name='Prenotazione',exact=True)
+     booking_dialog.locator('input[name="title"]').fill('Prenotazione sintetica non salvata')
+     weather_page.once('dialog',lambda dialog:dialog.dismiss())
+     booking_dialog.get_by_role('button',name='Annulla',exact=True).click()
+     assert booking_dialog.is_visible()
+     assert booking_dialog.locator('input[name="title"]').input_value()=='Prenotazione sintetica non salvata'
+     weather_page.once('dialog',lambda dialog:dialog.accept())
+     booking_dialog.get_by_role('button',name='Annulla',exact=True).click()
+     booking_dialog.wait_for(state='detached')
      card=weather_page.locator('.weather-widget')
      card.locator('.weather-temperature',has_text='13°C').wait_for()
      assert card.locator('.weather-compact-day').count()==5
