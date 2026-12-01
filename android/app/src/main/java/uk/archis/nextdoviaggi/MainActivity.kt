@@ -1161,7 +1161,7 @@ class MainActivity : ComponentActivity() {
                                     if(session.isBlank()) {
                                         DropdownMenuItem(text={Text("Autorizza l’Area personale")},onClick={openArea(NextDoArea.TRIPS)})
                                     } else {
-                                        for((kind,label) in listOf("deadline" to "Nuova scadenza personale", "appointment" to "Nuovo appuntamento personale", "task" to "Nuova attività o promemoria")) {
+                                        for((kind,label) in listOf("deadline" to "Nuova scadenza personale", "appointment" to "Nuovo appuntamento personale", "task" to "Nuova attività o promemoria", "note" to "Nuova nota personale")) {
                                             DropdownMenuItem(text={Text(label)},onClick={
                                                 if(area==NextDoArea.HOME)openArea(NextDoArea.PERSONAL)
                                                 showCreateMenu=false

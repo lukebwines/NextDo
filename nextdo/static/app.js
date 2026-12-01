@@ -266,7 +266,7 @@ function quickCreateMenu(){
  const current=S.view==='projects'?S.projects.find(p=>p.id===S.selectedProject&&!p.archived_at):null;
  if(current)box.append(node('p','sub','Progetto: '+current.title));
  if(day)box.append(node('p','sub','Data selezionata: '+fmt(day)));
- const options=isPersonal?[['deadline','Nuova scadenza personale'],['appointment','Nuovo appuntamento personale'],['task','Nuova attività o promemoria']]:[['task','Nuova scadenza / attività'],['appointment','Nuovo appuntamento'],['note','Nuova nota']];
+ const options=isPersonal?[['deadline','Nuova scadenza personale'],['appointment','Nuovo appuntamento personale'],['task','Nuova attività o promemoria'],['note','Nuova nota personale']]:[['task','Nuova scadenza / attività'],['appointment','Nuovo appuntamento'],['note','Nuova nota']];
  box.append(el('div',{class:'calendar-create-actions'},options.map(([kind,label])=>btn(label,()=>{back.remove();if(isPersonal)NextDoPersonal.openCreate(kind,day);else workCreate(kind,day)},kind==='task'||kind==='deadline'?'primary':''))),btn('Annulla',()=>back.remove(),'small'));
 }
 function quickReschedule(item,initialDay,personal,save,onSaved,onError){

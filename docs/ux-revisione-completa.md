@@ -24,7 +24,7 @@ Baseline: Web 0.2.26, Android 0.2.19, commit 7a9a47b0b9738251c555706fdc80d95ced0
 | Moduli | protezione bozze, validazione, riscontro di errori e retry, tutti i moduli | Parziale |
 | Archivio | recupero, filtri, riapertura, protezione cancellazioni | Parziale |
 | Notifiche | storico reale distinto da riepilogo, presa visione e canali | Da progettare |
-| Personale | privacy, ricerca, scadenze, appuntamenti, note autonome | Parziale; note autonome richiedono API/Android |
+| Personale | privacy, ricerca, scadenze, appuntamenti, note autonome | Note autonome implementate su Web e Android; verifiche residue |
 | Viaggi | accesso, ritorno al contesto, documenti originali, offline e spese | Da collaudare |
 | Android | calendario indipendente dal tema, inserimento per giorno, note, ricerca e riprogrammazione | Calendario, inserimento e riprogrammazione professionale rapida implementati; note e collaudo residui |
 | Accessibilità | Chromium 360/390/desktop, font aumentato, tastiera, entrambi i temi | Da collaudare |
@@ -39,3 +39,6 @@ Il ramo integra main da70e56c3778ff4322e6ae7f2966071a872f27c9 senza rimuovere i 
 - Riprogrammazione rapida professionale Android con endpoint dedicato, controllo permessi e revisione, reset dei promemoria, divieto di spostare le voci completate; annullamento modifiche con conferma e ritorno alla scheda.
 - Conservazione della rappresentazione originale di data/ora nelle modifiche Web professionali e personali quando i campi non cambiano. Pulsante Android rinominato Agenda settimanale per riflettere la destinazione effettiva.
 - Test automatici da verificare; nessun rilascio.
+
+## Terza tranche – note personali
+Tipo autonomo `note` nella tabella personale già esistente, senza nuova migrazione. Titolo, testo e allegati, nessuna data, stato di completamento, ripetizione o promemoria. Esclusione esplicita da calendario e avvisi. Ricerca e nuova nota da Web e Android. Il trasferimento in Professionale mantiene il tipo nota; restano i controlli preesistenti sugli allegati. Nuovi test API; build e regressioni da verificare. Nessuna modifica alla produzione.

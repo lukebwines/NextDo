@@ -2,7 +2,7 @@
 const NextDoPersonal=(()=>{
  let generation=0,timer=null,keepAliveTimer=null,main=null,trip=null,selected='',tab='panoramica',busy=false,section='home',templates=[],focusBooking='',unlocked=false,lastActivity=0;
  const path='/personal';
- const kinds=[['task','Attività e promemoria','note'],['deadline','Scadenze','bell'],['appointment','Appuntamenti','calendar']];
+ const kinds=[['task','Attività e promemoria','note'],['deadline','Scadenze','bell'],['appointment','Appuntamenti','calendar'],['note','Note personali','note']];
  let personalCalendarState=null,activeCreate=null,pendingCreate=null;
  let pendingReminderLink=new URLSearchParams(location.search).get('nextdo')==='reminders';
  const clone=x=>JSON.parse(JSON.stringify(x));
@@ -72,24 +72,25 @@ const NextDoPersonal=(()=>{
   function editItem(kind,item={},options={}){
    const token=generation;
    if(!unlocked||busy||S.view!=='personal')return;
-   const createLabels={task:'Nuova attività o promemoria',deadline:'Nuova scadenza personale',appointment:'Nuovo appuntamento personale'};
-   const {box,back}=modal(item.id?'Modifica impegno':createLabels[kind]);back.setAttribute('data-personal-modal','');
+   const isNote=kind==='note';
+   const createLabels={task:'Nuova attività o promemoria',deadline:'Nuova scadenza personale',appointment:'Nuovo appuntamento personale',note:'Nuova nota personale'};
+   const {box,back}=modal(item.id?(isNote?'Modifica nota personale':'Modifica impegno'):createLabels[kind]);back.setAttribute('data-personal-modal','');
    const title=input('title','Titolo',item.title||''),desc=el('textarea',{class:'field',rows:'5',value:item.description||''});title.maxLength=250;
    const day=input('date','',String(item.due_at||'').slice(0,10),'date'),clock=input('time','',String(item.due_at||'').slice(11,16),'time');
    const initialDay=day.value,initialClock=clock.value;
-   const type=select('kind',kinds.map(([k,l])=>[k,l]),item.kind||kind);
+   const type=select('kind',kinds.filter(([k])=>isNote?k==='note':k!=='note').map(([k,l])=>[k,l]),item.kind||kind);
    const status=select('status',[['review','Da verificare'],['todo',item.status==='review'?'Conferma · Da fare':'Da fare'],['done',item.status==='review'?'Conferma e completa':'Completato']],item.status||'todo');
    const priority=select('priority',[['low','Bassa'],['normal','Normale'],['high','Alta'],['urgent','Urgente']],item.priority||'normal');
    const repeat=select('recurrence',[['none','Mai'],['daily','Ogni giorno'],['weekly','Ogni settimana'],['monthly','Ogni mese'],['yearly','Ogni anno']],item.recurrence||'none');
    const commit=btn('Salva',async()=>{if(busy||token!==generation)return;if(!title.value.trim()){msg('Inserisci il titolo',true);title.focus();return}if(item.status==='review'&&status.value==='done'&&!confirm('Confermare e completare questo impegno?'))return;busy=true;try{
-    const due=item.id&&day.value===initialDay&&clock.value===initialClock?(item.due_at??null):day.value?(day.value+(clock.value?'T'+clock.value+':00':'')):null;
+    const due=isNote?null:item.id&&day.value===initialDay&&clock.value===initialClock?(item.due_at??null):day.value?(day.value+(clock.value?'T'+clock.value+':00':'')):null;
     if(clock.value&&!day.value)throw Error('Inserisci anche la data');
     await api(path+'/items'+(item.id?'/'+item.id:''),{method:'POST',body:JSON.stringify({title:title.value,description:desc.value,kind:type.value,due_at:due,status:status.value,priority:priority.value,recurrence:type.value==='task'&&due?repeat.value:'none',expected_due:item.due_at??null})});
     back.remove();if(token===generation){if(!options.stay)section=type.value;if(section!=='trips')render(main);else msg('Impegno salvato')}
    }catch(e){if(token===generation)report(e)}finally{busy=false}},'primary');
    const advanced=el('details',{class:'personal-appearance-details',...(item.id?{open:''}:{})},[node('summary','','Impostazioni avanzate'),field('Tipo',type),field('Ripetizione (solo attività con data)',repeat),field('Stato',status),field('Priorità',priority),field('Descrizione / email originale',desc)]);
-   box.append(field('Titolo',title),field('Data',day),field('Ora (facoltativa)',clock),advanced,toolbar(commit,btn('Annulla',()=>{if(nextDoCanDismissModal(back))back.remove()},'small')));
-   if(item.id&&item.status!=='done')box.append(btn('Riprogramma',()=>{if(nextDoCanDismissModal(back)){back.remove();rescheduleItem(item)}},'small'));
+   box.append(field('Titolo',title),...(isNote?[field('Testo della nota',desc)]:[field('Data',day),field('Ora (facoltativa)',clock),advanced]),toolbar(commit,btn('Annulla',()=>{if(nextDoCanDismissModal(back))back.remove()},'small')));
+   if(!isNote&&item.id&&item.status!=='done')box.append(btn('Riprogramma',()=>{if(nextDoCanDismissModal(back)){back.remove();rescheduleItem(item)}},'small'));
    if(item.id){
     const endpoint=path+'/items/'+item.id+'/attachments';
     const panel=el('section',{class:'card personal-attachments'},[node('h3','','Allegati')]);
@@ -140,7 +141,7 @@ const NextDoPersonal=(()=>{
   }
   function rescheduleItem(item,day=''){
    const token=generation;
-   if(busy||token!==generation||!unlocked||item.status==='done')return;
+   if(busy||token!==generation||!unlocked||item.status==='done'||item.kind==='note')return;
    quickReschedule(item,day,true,async due=>{
     if(busy||token!==generation||!unlocked)throw Error('Area personale non disponibile');
     busy=true;try{await api(path+'/items/'+item.id+'/reschedule',{method:'POST',body:JSON.stringify({due_at:due,expected_due:item.due_at??null})})}finally{busy=false}
@@ -166,7 +167,7 @@ const NextDoPersonal=(()=>{
    return item;
   };
   const grid=el('div',{class:'personal-hub-grid'},[
-   ...kinds.map(([key,label,icon])=>{const subset=items?.filter(x=>x.kind===key&&x.status!=='done');return hubCard(label,subset?subset.length+' aperte · '+subset.filter(x=>x.status==='review').length+' da verificare':'Agenda non disponibile',icon,()=>{section=key;render(main)})}),
+   ...kinds.map(([key,label,icon])=>{const subset=items?.filter(x=>x.kind===key&&x.status!=='done');return hubCard(label,subset?(key==='note'?subset.length+' note':subset.length+' aperte · '+subset.filter(x=>x.status==='review').length+' da verificare'):'Agenda non disponibile',icon,()=>{section=key;render(main)})}),
    hubCard('Viaggi','Itinerari, prenotazioni, PDF, guide e Diario di bordo','plane',openTrips)
   ]);
   const lockAction=el('div',{class:'personal-hub-toolbar'},[btn('Blocca',async()=>{await lock();render(main)},'small')]);
@@ -280,7 +281,7 @@ const NextDoPersonal=(()=>{
    if(!personalCalendarState){personalCalendarState=calendarState();personalCalendarState.status='open'}
    const panel=el('section',{class:'interactive-calendar personal-interactive-calendar'});
    interactiveCalendar(panel,personalCalendarState,{
-    items:items||[],personal:true,kinds:[['deadline','Nuova scadenza personale'],['appointment','Nuovo appuntamento personale'],['task','Nuova attività o promemoria']],
+    items:(items||[]).filter(x=>x.kind!=='note'),personal:true,kinds:[['deadline','Nuova scadenza personale'],['appointment','Nuovo appuntamento personale'],['task','Nuova attività o promemoria']],
     day:x=>String(x.due_at||'').slice(0,10),create:(kind,day)=>editItem(kind,{due_at:day},{stay:true}),edit:x=>editItem(x.kind,x,{stay:true}),
     canMove:x=>x.status!=='done',move:rescheduleItem
    });
@@ -293,7 +294,7 @@ const NextDoPersonal=(()=>{
    if(items===null)agenda.append(paragraph('Agenda non disponibile. Riprova.'));
    else{
     const rows=items.filter(x=>x.kind===section);
-    const search=input('personal-search','Cerca impegni','','search');
+    const search=input('personal-search',section==='note'?'Cerca note':'Cerca impegni','','search');
     search.setAttribute('aria-label','Cerca impegni');
     const status=select('personal-status',[['open','Aperti'],['review','Da verificare'],['done','Completati'],['all','Tutti']],'open');
     status.setAttribute('aria-label','Filtra gli impegni per stato');
@@ -310,12 +311,12 @@ const NextDoPersonal=(()=>{
      for(const x of matches){
       const statusLabel={review:'Da verificare',todo:'Da fare',done:'Completato'}[x.status];
       results.append(el('div',{class:'personal-agenda-row'},[el('button',{class:'personal-item-row',type:'button',onclick:()=>editItem(x.kind,x)},[
-       el('div',{},[node('strong','',x.title),node('p','sub',[x.due_at?fmt(x.due_at):'Senza data',statusLabel,x.recurrence&&x.recurrence!=='none'?'Ricorrente':'',x.snoozed_until?'Rinviato: '+fmt(x.snoozed_until):'',x.priority==='urgent'?'Urgente':''].filter(Boolean).join(' · '))]),ico('chevron')]),...(x.status!=='done'?[btn('Riprogramma',()=>rescheduleItem(x),'small')]:[])]));
+       el('div',{},[node('strong','',x.title),node('p','sub',x.kind==='note'?(x.description||'Nota libera').slice(0,160):[x.due_at?fmt(x.due_at):'Senza data',statusLabel,x.recurrence&&x.recurrence!=='none'?'Ricorrente':'',x.snoozed_until?'Rinviato: '+fmt(x.snoozed_until):'',x.priority==='urgent'?'Urgente':''].filter(Boolean).join(' · '))]),ico('chevron')]),...(x.kind!=='note'&&x.status!=='done'?[btn('Riprogramma',()=>rescheduleItem(x),'small')]:[])]));
      }
     }
     search.addEventListener('input',showItems);
     status.addEventListener('change',showItems);
-    agenda.append(toolbar(search,status),results);
+    agenda.append(section==='note'?toolbar(search):toolbar(search,status),results);
     showItems();
    }
    shell.append(hero,agenda);
@@ -327,14 +328,15 @@ const NextDoPersonal=(()=>{
     btn('Nuova scadenza personale',()=>editItem('deadline'),'primary'),
     btn('Nuovo appuntamento personale',()=>editItem('appointment')),
     btn('Nuova attività o promemoria',()=>editItem('task')),
+    btn('Nuova nota personale',()=>editItem('note')),
     ...(activeTrips.length===1?[btn('Apri viaggio in corso',()=>load(activeTrips[0].id))]:!activeTrips.length&&upcomingTrip?[btn('Apri prossimo viaggio',()=>load(upcomingTrip.id))]:[])
    );
    shell.append(actions,hero,grid);
    if(items){
     shell.append(personalCalendar());
-    const alerts=items.filter(x=>x.status!=='done'&&(x.status==='review'||x.priority==='urgent'||(x.due_at&&x.due_at.slice(0,10)<=today)));
+    const alerts=items.filter(x=>x.kind!=='note'&&x.status!=='done'&&(x.status==='review'||x.priority==='urgent'||(x.due_at&&x.due_at.slice(0,10)<=today)));
     if(alerts.length)shell.append(el('section',{class:'personal-agenda'},[node('h2','','Promemoria'),paragraph(alerts.length+' impegni da verificare, urgenti o in scadenza'),...alerts.slice(0,5).map(x=>el('button',{class:'personal-item-row',type:'button',onclick:()=>editItem(x.kind,x)},[node('strong','',x.title),ico('chevron')]))]));
-    const upcoming=items.filter(x=>x.status!=='done'&&(x.status==='review'||x.due_at)).slice(0,5);
+    const upcoming=items.filter(x=>x.kind!=='note'&&x.status!=='done'&&(x.status==='review'||x.due_at)).slice(0,5);
     if(upcoming.length){agenda.append(node('h2','','I tuoi impegni'),...upcoming.map(x=>el('button',{class:'personal-item-row',type:'button',onclick:()=>editItem(x.kind,x)},[el('div',{},[node('strong','',x.title),node('p','sub',(x.due_at?fmt(x.due_at):'Senza data')+(x.status==='review'?' · Da verificare':''))]),ico('chevron')])));shell.append(agenda)}
    }
    shell.append(settings,securitySettings,toolbar(btn('Sposta / riclassifica impegni',transfers,'small'),btn('Backup protetto',protectedBackup,'small')));
@@ -1072,6 +1074,7 @@ const NextDoPersonal=(()=>{
   section='home';render(main);return true;
  }
  function openCreate(kind,day=''){
+  if(kind==='note')day='';
   if(busy||S.view!=='personal'||!main?.isConnected)return;
   if(unlocked){editItem(kind,day?{due_at:day}:{},{stay:true});return}
   pendingCreate={kind,day};section='home';trip=null;render(main);
@@ -1086,7 +1089,7 @@ const NextDoPersonal=(()=>{
   try{
    const data=await api(path+'/items');if(token!==generation||!back.isConnected||!unlocked)return;
    const q=normalizedSearch(query);
-   const matches=data.items.filter(x=>alerts?x.status!=='done'&&(x.status==='review'||x.priority==='urgent'||(x.due_at&&x.due_at.slice(0,10)<=dayOffset(6))):normalizedSearch(x.title+' '+x.description).includes(q));
+   const matches=data.items.filter(x=>alerts?x.kind!=='note'&&x.status!=='done'&&(x.status==='review'||x.priority==='urgent'||(x.due_at&&x.due_at.slice(0,10)<=dayOffset(6))):normalizedSearch(x.title+' '+x.description).includes(q));
    results.replaceChildren(paragraph(matches.length+' risultati'));
    for(const x of matches)results.append(el('button',{type:'button',class:'personal-item-row',onclick:()=>{back.remove();editItem(x.kind,x,{stay:true})}},[node('strong','',x.title),node('span','sub',fmt(x.due_at)+' · '+({todo:'Da fare',review:'Da verificare',done:'Completato'}[x.status]||x.status))]));
   }catch(e){if(token===generation&&back.isConnected)results.replaceChildren(paragraph(e.message))}
