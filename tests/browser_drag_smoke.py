@@ -199,6 +199,22 @@ def main():
      assert dashboard_page.locator('.bento-later',has_text='Dashboard later synthetic').count()==1
      assert dashboard_page.locator('.dashboard-work').count()==0
      assert dashboard_page.locator('.mini-day').count()==42
+     dashboard_page.locator('.extract-action').click()
+     extract_dialog=dashboard_page.get_by_role('dialog',name='Incolla nota e rileva scadenze')
+     extract_dialog.locator('textarea').fill('Scadenza sintetica da verificare')
+     dashboard_page.once('dialog',lambda dialog:dialog.dismiss())
+     extract_dialog.get_by_role('button',name='Annulla',exact=True).click()
+     assert extract_dialog.is_visible()
+     dashboard_page.route('**/api/extract',lambda route:route.fulfill(json={'title':'Scadenza sintetica','description':'Fonte sintetica','detected_dates':['2030-05-04'],'priority':'normal'}))
+     extract_dialog.get_by_role('button',name='Analizza testo').click()
+     proposed=dashboard_page.get_by_role('dialog',name='Nuova scadenza / attività')
+     proposed.wait_for()
+     proposed_due=proposed.locator('input[name="due_at"]')
+     assert proposed_due.get_attribute('type')=='date'
+     assert proposed_due.input_value()=='2030-05-04'
+     proposed.get_by_role('button',name='Annulla',exact=True).click()
+     proposed.wait_for(state='detached')
+     dashboard_page.unroute('**/api/extract')
      dashboard_page.locator('.metric-tomorrow').click()
      assert dashboard_page.locator('.rowtask',has_text='Dashboard tomorrow synthetic').count()==1
      assert dashboard_page.locator('.rowtask',has_text='Dashboard today synthetic').count()==0
