@@ -348,7 +348,7 @@ def validate_booking_template(b):
  if not isinstance(icon,str) or icon not in BOOKING_ICONS:fail("Icona non valida")
  return {"id":ident,"label":text(b.get("label"),80),"icon":icon,"fields":labels(b.get("fields",[]),40),"roles":labels(b.get("roles",[]),12)}
 
-def register_routes(app,*,user,csrf,conn,data_path,ph):
+def register_routes(app,*,user,csrf,conn,data_path,ph,record,tz):
  root=Path(data_path)/"personal";root.mkdir(mode=0o700,exist_ok=True)
  database=root/"trips.sqlite3"
  mutex=threading.RLock()
@@ -426,10 +426,12 @@ def register_routes(app,*,user,csrf,conn,data_path,ph):
    catalog[row["id"]]=json.loads(row["definition"])
   return list(catalog.values())
  travel_mobile.register(app,db=db,mutex=mutex,conn=conn,allowed=allowed,ph=ph,load=load,read_archive=read_archive,save=save,new_manifest=new_manifest,limit=LIMIT,import_bundle=import_bundle,export_bundle=export_bundle,template_catalog=template_catalog,map_tile=lambda owner,z,x,y:tools.diary_tile(z,x,y,service(owner,"geoapify")),data_path=data_path)
+ from . import connect_read
+ connect_read.register(app,conn=conn,db=db,allowed=allowed,load=load,read_archive=read_archive,record=record,tz=tz)
  @app.middleware("http")
  async def private_cache(req:Request,call_next):
   res=await call_next(req)
-  if req.url.path.startswith(("/api/personal/","/api/mobile/v1/","/api/work-mobile/")):
+  if req.url.path.startswith(("/api/personal/","/api/mobile/v1/","/api/work-mobile/","/api/connect/")):
    res.headers["Cache-Control"]="no-store, private"
    res.headers["Referrer-Policy"]="no-referrer"
    res.headers["X-Content-Type-Options"]="nosniff"
