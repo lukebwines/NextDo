@@ -771,7 +771,9 @@ async function emailIntakeForm(){
  buttons.append(analyzeFile,analyzePaste);
  methods.append(field('Carica una email .eml',eml),
    node('p','sub','In alternativa, incolla soltanto il messaggio da analizzare:'),subject,pasted,buttons);
- box.append(methods,imapPanel,analyzeNotice,preview,btn('Chiudi',()=>back.remove(),'small'));
+ const close=btn('Chiudi',()=>{if(nextDoCanDismissModal(back))back.remove()},'small');
+ box.append(methods,imapPanel,analyzeNotice,preview,close);
+ let analyzing=false;
  let currentConfig;
  async function settings(){
   try{currentConfig=await api('/email-intake/config')}catch(e){msg(e.message,true);return}
@@ -808,6 +810,8 @@ async function emailIntakeForm(){
   }
  }
  async function review(path,options){
+  if(analyzing||!back.isConnected)return;
+  analyzing=true;close.disabled=true;back.setAttribute('data-nextdo-saving','');
   preview.replaceChildren();
   analyzeNotice.textContent='Analisi GroqCloud in corso: verranno estratte soltanto proposte da confermare.';
   for(const b of [analyzeFile,analyzePaste])b.disabled=true;
@@ -825,12 +829,12 @@ async function emailIntakeForm(){
      node('p','sub','Frase originale: “'+p.evidence+'”'));
     row.append(btn('Prepara scadenza',()=>{
      taskForm(null,p.kind||'task',{title:p.title,description:p.description,
-      due_at:p.due_date?(p.kind==='appointment'?(p.appointment_time?p.due_date+'T'+p.appointment_time+':00':p.due_date):p.due_date+'T12:00:00'):''},{scope:'personal',focus:p.due_date?'due':undefined});
+      due_at:p.due_date?(p.kind==='appointment'?(p.appointment_time?p.due_date+'T'+p.appointment_time+':00':p.due_date):p.due_date):''},{scope:'personal',focus:p.due_date?'due':undefined});
     },'primary'));
     preview.append(row);
    }
   }catch(e){analyzeNotice.textContent='Analisi non completata: '+e.message;msg(e.message,true)}
-  finally{for(const b of [analyzeFile,analyzePaste])b.disabled=false}
+  finally{analyzing=false;close.disabled=false;back.removeAttribute('data-nextdo-saving');for(const b of [analyzeFile,analyzePaste])b.disabled=false}
  }
  await settings();
 }
