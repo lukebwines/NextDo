@@ -4,6 +4,8 @@ const NextDoPersonal=(()=>{
  const path='/personal';
  const kinds=[['task','Attività e promemoria','note'],['deadline','Scadenze','bell'],['appointment','Appuntamenti','calendar'],['note','Note personali','note']];
  let personalCalendarState=null,activeCreate=null,pendingCreate=null;
+ const dayNoteDrafts=new Map();
+ function canLeave(){if(busy){msg('Operazione in corso.',true);return false}if(!dayNoteDrafts.size)return true;if(!confirm('Ci sono note della giornata non salvate. Abbandonarle?'))return false;dayNoteDrafts.clear();return true}
  let pendingReminderLink=new URLSearchParams(location.search).get('nextdo')==='reminders';
  const clone=x=>JSON.parse(JSON.stringify(x));
  const uid=()=>crypto.getRandomValues(new Uint32Array(2)).join('-');
@@ -45,13 +47,13 @@ const NextDoPersonal=(()=>{
   }catch{}
  });
  function suspend(){
-  personalCalendarState=null;activeCreate=null;pendingCreate=null;
+  personalCalendarState=null;activeCreate=null;pendingCreate=null;dayNoteDrafts.clear();
   geoKey='';generation++;trip=null;selected='';section='home';templates=[];focusBooking='';busy=false;
   document.querySelectorAll('[data-personal-modal]').forEach(x=>x.remove());
   if(main?.isConnected)main.querySelector('#personal-content')?.replaceChildren();
  }
  async function lock(){
-  personalCalendarState=null;activeCreate=null;pendingCreate=null;
+  personalCalendarState=null;activeCreate=null;pendingCreate=null;dayNoteDrafts.clear();
   geoKey='';generation++;unlocked=false;clearTimeout(timer);clearTimeout(keepAliveTimer);timer=null;keepAliveTimer=null;
   trip=null;selected='';section='home';templates=[];focusBooking='';busy=false;
   document.querySelectorAll('[data-personal-modal]').forEach(x=>x.remove());
@@ -62,7 +64,7 @@ const NextDoPersonal=(()=>{
   activeCreate=null;main=m;const token=++generation;let root=main.querySelector('#personal-content');if(!root){root=el('div',{id:'personal-content'});main.append(root)}root.replaceChildren(paragraph('Caricamento…'));
   try{
    const status=await api(path+'/status');if(token!==generation||!root.isConnected)return;
-   if(!status.unlocked){unlocked=false;clearTimeout(timer);clearTimeout(keepAliveTimer);timer=null;keepAliveTimer=null;trip=null;section='home';root.classList.remove('travel-shell','personal-hub-shell');const pin=input('pin','4–12 cifre','','password');pin.setAttribute('inputmode','numeric');pin.maxLength=12;pin.minLength=4;pin.pattern='[0-9]{4,12}';pin.required=true;pin.autocomplete=status.configured?'current-password':'new-password';const confirmPin=input('confirm','Conferma PIN','','password');confirmPin.setAttribute('inputmode','numeric');confirmPin.maxLength=12;confirmPin.minLength=4;confirmPin.pattern='[0-9]{4,12}';confirmPin.required=!status.configured;confirmPin.autocomplete='new-password';
+   if(!status.unlocked){dayNoteDrafts.clear();unlocked=false;clearTimeout(timer);clearTimeout(keepAliveTimer);timer=null;keepAliveTimer=null;trip=null;section='home';root.classList.remove('travel-shell','personal-hub-shell');const pin=input('pin','4–12 cifre','','password');pin.setAttribute('inputmode','numeric');pin.maxLength=12;pin.minLength=4;pin.pattern='[0-9]{4,12}';pin.required=true;pin.autocomplete=status.configured?'current-password':'new-password';const confirmPin=input('confirm','Conferma PIN','','password');confirmPin.setAttribute('inputmode','numeric');confirmPin.maxLength=12;confirmPin.minLength=4;confirmPin.pattern='[0-9]{4,12}';confirmPin.required=!status.configured;confirmPin.autocomplete='new-password';
     const f=el('form',{},[paragraph(status.configured?'Inserisci il PIN personale per accedere.':'Crea un PIN personale da 4 a 12 cifre. Potrai modificarlo in Sicurezza e accesso.'),field('PIN (4–12 cifre)',pin),...(status.configured?[]:[field('Conferma PIN',confirmPin)]),el('button',{class:'btn primary',type:'submit',text:status.configured?'Sblocca':'Imposta PIN'})]);
     f.addEventListener('submit',async e=>{e.preventDefault();try{await api(path+'/unlock',{method:'POST',body:JSON.stringify({pin:pin.value,confirm:confirmPin.value})});if(token===generation)render(main)}catch(e){report(e)}});root.replaceChildren(card('Area personale protetta',f));return;
    }
@@ -354,9 +356,9 @@ const NextDoPersonal=(()=>{
    if(t.end>=today)return {label:'In viaggio',kind:'active'};
    return {label:'Concluso',kind:'past'};
   };
-  const back=()=>{trip=null;render(main)};
-  const home=()=>{section='home';trip=null;render(main)};
-  const lockNow=async()=>{await lock();render(main)};
+  const back=()=>{if(canLeave()){trip=null;render(main)}};
+  const home=()=>{if(canLeave()){section='home';trip=null;render(main)}};
+  const lockNow=async()=>{if(canLeave()){await lock();render(main)}};
   const top=el('div',{class:'travel-library-top'},[
    el('div',{class:'travel-breadcrumb'},[btn('← Area personale',home,'small'),...(trip?[btn('Tutti i viaggi',back,'small')]:[])]),
    el('div',{class:'travel-library-tools'},[btn('Tipologie',templateManager,'small'),btn('Servizi Viaggi',servicesEditor,'small'),btn('App Android',mobileEditor,'small'),btn('Blocca',lockNow,'small')])
@@ -402,7 +404,7 @@ const NextDoPersonal=(()=>{
   }
   if(!list.length)root.append(el('section',{class:'travel-library-empty'},[el('span',{class:'travel-library-empty-icon'},[ico('plane')]),node('h2','','La tua prossima avventura inizia qui'),paragraph('Non hai ancora viaggi salvati. Creane uno oppure importa un archivio NextDo.'),btn('Crea il primo viaggio',newTrip,'primary')]));
  }
- async function load(id){section='trips';const token=generation;try{const result=await api(path+'/trips/'+encodeURIComponent(id));if(token!==generation||S.view!=='personal')return;trip=result;selected=trip.manifest.days[0]?.date||'';tab='panoramica';render(main)}catch(e){report(e)}}
+ async function load(id){if(trip&&trip.manifest.trip.id!==id&&!canLeave())return;section='trips';const token=generation;try{const result=await api(path+'/trips/'+encodeURIComponent(id));if(token!==generation||S.view!=='personal')return;trip=result;selected=trip.manifest.days[0]?.date||'';tab='panoramica';render(main)}catch(e){report(e)}}
  function editor(title,fields,submit){
   const {box,back}=modal(title);back.setAttribute('data-personal-modal','');const f=el('form',{class:'formgrid'});const controls={};
   for(const [key,label,value,kind] of fields){const c=Array.isArray(kind)?select(key,kind):kind==='textarea'?el('textarea',{class:'field',rows:'4',value:value??''}):input(key,'',value??'',kind||'text');if(Array.isArray(kind))c.value=value??'';controls[key]=c;f.append(field(label,c))}
@@ -410,7 +412,7 @@ const NextDoPersonal=(()=>{
   f.addEventListener('submit',async e=>{e.preventDefault();if(busy)return;busy=true;try{await submit(Object.fromEntries(Object.entries(controls).map(([k,c])=>[k,c.value])));back.remove()}catch(e){report(e)}finally{busy=false}});box.append(f)
  }
  function newTrip(){editor('Nuovo viaggio',[['title','Titolo',''],['subtitle','Destinazioni',''],['start','Partenza','','date'],['end','Rientro','','date']],async b=>{const r=await api(path+'/trips',{method:'POST',body:JSON.stringify(b)});await load(r.id)})}
- async function save(change){if(!trip)throw Error('Viaggio non selezionato');const token=generation,copy=clone(trip);change(copy);const r=await api(path+'/trips/'+encodeURIComponent(copy.manifest.trip.id),{method:'PUT',body:JSON.stringify(copy)});if(token!==generation||!trip)return;copy.revision=r.revision;trip=copy;resetTimer();render(main)}
+ async function save(change,onSaved=()=>{}){if(!trip)throw Error('Viaggio non selezionato');const token=generation,copy=clone(trip);change(copy);const r=await api(path+'/trips/'+encodeURIComponent(copy.manifest.trip.id),{method:'PUT',body:JSON.stringify(copy)});if(token!==generation||!trip)return;copy.revision=r.revision;trip=copy;onSaved();resetTimer();render(main)}
  const fieldlist=(obj,spec)=>spec.map(([k,l,t])=>[k,l,obj[k]||'',t]);
  const pairsText=a=>(a||[]).map(x=>x.join(' | ')).join('\n');
  const readPairs=s=>s.split('\n').filter(x=>x.trim()).map(x=>{const n=x.indexOf('|');return n<0?[x.trim(),'']:[x.slice(0,n).trim(),x.slice(n+1).trim()]});
@@ -1057,20 +1059,31 @@ const NextDoPersonal=(()=>{
     const cb=el('input',{type:'checkbox',checked:(st.checks[d.date]||[]).includes(i)});cb.addEventListener('change',()=>save(t=>{const a=new Set(t.state.checks[d.date]||[]);cb.checked?a.add(i):a.delete(i);t.state.checks[d.date]=[...a]}).catch(report));checks.append(el('label',{class:'rowtask'},[cb,c]))
    }
    checks.append(btn('+ Voce',()=>editor('Nuovo promemoria',[['text','Testo','']],v=>save(t=>t.manifest.days.find(x=>x.date===d.date).checks.push(v.text))),'small'));root.append(checks);
-   const notes=el('textarea',{class:'field',rows:'5','data-nextdo-day-note':'',value:st.notes[d.date]||''});root.append(card('Note della giornata',notes,btn('Salva note',()=>save(t=>{t.state.notes[d.date]=notes.value}).catch(report),'primary')));
+   const original=st.notes[d.date]||'',draft=dayNoteDrafts.get(d.date);
+   const notes=el('textarea',{class:'field',rows:'5','data-nextdo-day-note':'',value:draft?.text??original});
+   const hint=paragraph(draft?'Modifiche non salvate.':'');hint.setAttribute('aria-live','polite');
+   notes.addEventListener('input',()=>{
+    const base=dayNoteDrafts.get(d.date)?.base??original;
+    if(notes.value===original)dayNoteDrafts.delete(d.date);else dayNoteDrafts.set(d.date,{text:notes.value,base});
+    hint.textContent=dayNoteDrafts.has(d.date)?'Modifiche non salvate.':'';
+   });
+   const saveNote=btn('Salva note',async()=>{
+    if(busy||!trip)return;
+    const pending=dayNoteDrafts.get(d.date),text=notes.value;
+    if(pending&&pending.base!==(trip.state.notes[d.date]||'')&&!confirm('La nota salvata è cambiata su un altro dispositivo. Sostituirla con la tua bozza?'))return;
+    busy=true;notes.disabled=true;saveNote.disabled=true;
+    try{await save(t=>{t.state.notes[d.date]=text},()=>dayNoteDrafts.delete(d.date))}catch(e){report(e)}finally{busy=false;notes.disabled=false;saveNote.disabled=false}
+   },'primary');
+   root.append(card('Note della giornata',notes,hint,saveNote));
   }
  }
  function goBack(){
   if(busy)return true;
   if(section!=='trips'){if(section!=='home'){section='home';render(main);return true}return false}
   if(trip&&tab!=='panoramica'){
-   if(tab==='giornata'){
-    const note=main?.querySelector('#personal-content textarea[data-nextdo-day-note]');
-    if(note&&note.value!==(trip.state.notes[selected]||'')&&!confirm('Abbandonare le note non salvate?'))return true;
-   }
    tab='panoramica';render(main);return true;
   }
-  if(trip){trip=null;render(main);return true}
+  if(trip){if(canLeave()){trip=null;render(main)}return true}
   section='home';render(main);return true;
  }
  function openCreate(kind,day=''){
@@ -1094,5 +1107,5 @@ const NextDoPersonal=(()=>{
    for(const x of matches)results.append(el('button',{type:'button',class:'personal-item-row',onclick:()=>{back.remove();editItem(x.kind,x,{stay:true})}},[node('strong','',x.title),node('span','sub',fmt(x.due_at)+' · '+({todo:'Da fare',review:'Da verificare',done:'Completato'}[x.status]||x.status))]));
   }catch(e){if(token===generation&&back.isConnected)results.replaceChildren(paragraph(e.message))}
  }
- return {render,lock,suspend,goBack,openCreate,searchItems:q=>personalResults(q),showAlerts:()=>personalResults('',true),creationDay:()=>section==='home'&&unlocked?personalCalendarState?.day||'':'',isBusy:()=>busy};
+ return {render,lock,suspend,goBack,canLeave,openCreate,searchItems:q=>personalResults(q),showAlerts:()=>personalResults('',true),creationDay:()=>section==='home'&&unlocked?personalCalendarState?.day||'':'',isBusy:()=>busy};
 })();

@@ -244,7 +244,7 @@ internal fun PersonalLanding(enabled:Boolean,appearance:JSONObject?,connected:Bo
 private val privateAgendaNames = mapOf("task" to "Attività e promemoria", "deadline" to "Scadenze", "appointment" to "Appuntamenti", "note" to "Note personali")
 
 @Composable
-internal fun PrivateAgendaScreen(kind:String,items:List<JSONObject>?,appearance:JSONObject?,enabled:Boolean,problem:String,back:()->Unit,refresh:()->Unit,edit:(JSONObject)->Unit,complete:(JSONObject)->Unit){
+internal fun PrivateAgendaScreen(kind:String,items:List<JSONObject>?,appearance:JSONObject?,enabled:Boolean,problem:String,back:()->Unit,refresh:()->Unit,edit:(JSONObject)->Unit,complete:(JSONObject)->Unit,reschedule:(JSONObject)->Unit){
     val light=appearance?.optString("theme")=="light"
     val panel=if(light)Color.White else ShellPanel
     val ink=if(light)Color(0xFF172B3D) else ShellWhite
@@ -284,6 +284,7 @@ internal fun PrivateAgendaScreen(kind:String,items:List<JSONObject>?,appearance:
                             Text(ItalianDateTime.dateTime(item.str("due_at")).takeIf{it.isNotBlank()&&it!="null"}?:"Senza data",color=muted,fontSize=13.sp)
                             Text(status,color=accent,fontSize=12.sp)
                         }
+                        if(kind!="note"&&item.str("status")!="done"&&item.str("id").isNotBlank())TextButton(onClick={reschedule(item)},enabled=enabled){Text("Riprogramma",color=accent)}
                         if(item.str("recurrence") !in listOf("","none"))Text("Ricorrente",color=muted,fontSize=12.sp)
                         if(item.str("snoozed_until").let{it.isNotBlank()&&it!="null"})Text("Rinviato: "+ItalianDateTime.dateTime(item.str("snoozed_until")),color=muted,fontSize=12.sp)
                     }
@@ -301,6 +302,7 @@ internal fun PrivateAgendaScreen(kind:String,items:List<JSONObject>?,appearance:
 internal fun PrivateItemEditor(item:JSONObject,appearance:JSONObject?,enabled:Boolean,error:String,save:(String,JSONObject)->Unit,delete:(String)->Unit,snooze:(String,Int)->Unit,attachments:@Composable ()->Unit,close:()->Unit){
     val kind=item.str("kind")
     val isNote=kind=="note"
+    val quick=item.optBoolean("_quick_reschedule")
     val light=appearance?.optString("theme")=="light"
     var remove by remember(item){mutableStateOf(false)}
     val id=item.optString("id","")
@@ -317,17 +319,22 @@ internal fun PrivateItemEditor(item:JSONObject,appearance:JSONObject?,enabled:Bo
     val validTime=time.isBlank()||(day.isNotBlank()&&runCatching{java.time.LocalTime.parse(time);time.length==5}.getOrDefault(false))
     val creationTitle=when(kind){"note"->"Nuova nota personale";"deadline"->"Nuova scadenza";"appointment"->"Nuovo appuntamento";else->"Nuova attività o promemoria"}
     var advanced by remember(item){mutableStateOf(id.isNotBlank())}
-    AlertDialog(onDismissRequest={if(enabled)close()},title={Text(if(id.isBlank())creationTitle else if(isNote)"Modifica nota personale" else "Modifica impegno")},text={
+    val initialDay=remember(item){day}
+    val initialTime=remember(item){time}
+    val changed=title!=item.str("title")||desc!=item.str("description")||type!=kind||day!=initialDay||time!=initialTime||status!=item.str("status").ifBlank{"todo"}||priority!=item.str("priority").ifBlank{"normal"}||recurrence!=item.str("recurrence").ifBlank{"none"}
+    var discard by remember(item){mutableStateOf(false)}
+    val cancel:()->Unit={if(enabled){if(changed)discard=true else close()}}
+    AlertDialog(onDismissRequest=cancel,title={Text(if(quick)"Riprogramma impegno" else if(id.isBlank())creationTitle else if(isNote)"Modifica nota personale" else "Modifica impegno")},text={
         Column(Modifier.heightIn(max=470.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
-            OutlinedTextField(title,{title=it},label={Text("Titolo")},singleLine=true,enabled=enabled,modifier=Modifier.fillMaxWidth())
+            if(quick)Text(title) else OutlinedTextField(title,{title=it},label={Text("Titolo")},singleLine=true,enabled=enabled,modifier=Modifier.fillMaxWidth())
             if(isNote)OutlinedTextField(desc,{desc=it},label={Text("Testo della nota")},minLines=5,enabled=enabled,modifier=Modifier.fillMaxWidth())
-            if(!isNote)DateField("Data",day,{day=it;if(it.isBlank())time=""},enabled=enabled,clearable=type=="task"||status=="review"||(status=="done"&&reviewedUndated),appearance=PickerAppearance(light,appearance?.optString("palette").orEmpty()))
+            if(!isNote)DateField("Data",day,{day=it;if(it.isBlank())time=""},enabled=enabled,clearable=!quick&&(type=="task"||status=="review"||(status=="done"&&reviewedUndated)),appearance=PickerAppearance(light,appearance?.optString("palette").orEmpty()))
             if(!isNote)TimeField("Ora facoltativa",time,{time=it},enabled=enabled&&day.isNotBlank(),appearance=PickerAppearance(light,appearance?.optString("palette").orEmpty()))
             if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)
-            if(id.isNotBlank())attachments()
+            if(id.isNotBlank()&&!quick)attachments()
             if(isNote&&id.isNotBlank())TextButton(onClick={remove=true},enabled=enabled){Text("Elimina nota")}
-            if(!isNote)TextButton(onClick={advanced=!advanced}){Text(if(advanced)"Nascondi impostazioni avanzate" else "Impostazioni avanzate")}
-            if(!isNote&&advanced){
+            if(!isNote&&!quick)TextButton(onClick={advanced=!advanced}){Text(if(advanced)"Nascondi impostazioni avanzate" else "Impostazioni avanzate")}
+            if(!isNote&&!quick&&advanced){
             for((k,label) in privateAgendaNames.filterKeys{it!="note"})FilterChip(selected=type==k,onClick={type=k},label={Text(label)},enabled=enabled)
             if(type=="task"&&day.isNotBlank()){
                 Text("Ripetizione")
@@ -343,9 +350,11 @@ internal fun PrivateItemEditor(item:JSONObject,appearance:JSONObject?,enabled:Bo
             if(id.isNotBlank())TextButton(onClick={remove=true},enabled=enabled){Text("Elimina")}
             }
         }
-    },confirmButton={TextButton(enabled=enabled&&title.isNotBlank()&&validDate&&validTime&&(isNote||type=="task"||status=="review"||day.isNotBlank()||(status=="done"&&reviewedUndated)),onClick={
+    },confirmButton={TextButton(enabled=enabled&&title.isNotBlank()&&validDate&&validTime&&(if(quick)day.isNotBlank() else isNote||type=="task"||status=="review"||day.isNotBlank()||(status=="done"&&reviewedUndated)),onClick={
         val due=if(isNote)JSONObject.NULL else ItalianDateTime.storedDue(item.str("due_at"),day,time)?:JSONObject.NULL
-        save(id,JSONObject().put("title",title).put("description",desc).put("kind",type).put("due_at",due).put("status",status).put("priority",priority).put("recurrence",if(type=="task"&&day.isNotBlank())recurrence else "none").put("expected_due",item.opt("due_at")?:JSONObject.NULL))
-    }){Text(if(item.str("status")=="review"&&status=="done")"Conferma e completa" else if(item.str("status")=="review"&&status=="todo")"Conferma" else "Salva")}},dismissButton={TextButton(onClick=close,enabled=enabled){Text("Annulla")}})
+        if(quick)save(id,JSONObject().put("due_at",due).put("expected_due",item.opt("due_at")?:JSONObject.NULL))
+        else save(id,JSONObject().put("title",title).put("description",desc).put("kind",type).put("due_at",due).put("status",status).put("priority",priority).put("recurrence",if(type=="task"&&day.isNotBlank())recurrence else "none").put("expected_due",item.opt("due_at")?:JSONObject.NULL))
+    }){Text(if(quick)"Salva nuova data" else if(item.str("status")=="review"&&status=="done")"Conferma e completa" else if(item.str("status")=="review"&&status=="todo")"Conferma" else "Salva")}},dismissButton={TextButton(onClick=cancel,enabled=enabled){Text("Annulla")}})
+    if(discard)AlertDialog(onDismissRequest={discard=false},title={Text("Annullare le modifiche?")},text={Text("Le modifiche non salvate andranno perse.")},confirmButton={TextButton(onClick={discard=false;close()}){Text("Abbandona")}},dismissButton={TextButton(onClick={discard=false}){Text("Continua")}})
     if(remove)AlertDialog(onDismissRequest={remove=false},title={Text("Eliminare l'impegno?")},confirmButton={TextButton(onClick={remove=false;delete(id);close()},enabled=enabled){Text("Elimina")}},dismissButton={TextButton(onClick={remove=false}){Text("Annulla")}})
 }

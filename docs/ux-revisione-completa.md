@@ -42,3 +42,8 @@ Il ramo integra main da70e56c3778ff4322e6ae7f2966071a872f27c9 senza rimuovere i 
 
 ## Terza tranche – note personali
 Tipo autonomo `note` nella tabella personale già esistente, senza nuova migrazione. Titolo, testo e allegati, nessuna data, stato di completamento, ripetizione o promemoria. Esclusione esplicita da calendario e avvisi. Ricerca e nuova nota da Web e Android. Il trasferimento in Professionale mantiene il tipo nota; restano i controlli preesistenti sugli allegati. Nuovi test API; build e regressioni da verificare. Nessuna modifica alla produzione.
+
+## Quarta tranche
+- Riprogrammazione personale rapida Android dalla lista, endpoint con confronto della data precedente, senza modificare titolo o descrizione; conferma di annullamento anche nell'editor personale.
+- Filtri professionali preservati dopo refresh della stessa lista, azzerati all'apertura esplicita di una nuova vista.
+- Bozze delle note giornaliere di viaggio in memoria mentre l'area è sbloccata: conservazione tra schede, giorni e refresh; avviso prima di uscire, cancellazione a blocco/sospensione, conflitto remoto esplicitamente confermato. Nessuna persistenza locale di testi privati. Verifiche automatiche ancora necessarie.

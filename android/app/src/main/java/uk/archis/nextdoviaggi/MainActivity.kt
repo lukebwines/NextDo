@@ -106,13 +106,15 @@ class MainActivity : ComponentActivity() {
         if(locked||s.isBlank())return
         task({TravelApi(cfg.getString("url")).obj("/items",s).arr("items")}){privateAgenda=it;privateProblem="";PrivateAlerts.kick(this)}
     }
-    private fun savePrivateItem(id:String,body:JSONObject){
+    private fun savePrivateItem(id:String,body:JSONObject){persistPrivateItem(id,body,false)}
+    private fun reschedulePrivateItem(id:String,body:JSONObject){persistPrivateItem(id,body,true)}
+    private fun persistPrivateItem(id:String,body:JSONObject,quick:Boolean){
         val cfg=connection?:return
         val s=session
         if(locked||s.isBlank())return
         task({
             val api=TravelApi(cfg.getString("url"))
-            api.obj("/items"+if(id.isBlank())"" else "/"+segment(id),s,body)
+            api.obj("/items"+(if(id.isBlank())"" else "/"+segment(id))+(if(quick)"/reschedule" else ""),s,body)
             try {
                 api.obj("/items",s).arr("items")
             } catch (e: CancellationException) {
@@ -1130,7 +1132,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         if(!locked && session.isNotBlank()) privateEditor?.let { item ->
-            PrivateItemEditor(item,personalAppearance,!busy,error,::savePrivateItem,::deletePrivateItem,::snoozePrivateItem,{PrivateAttachments(item)}){privateEditor=null;error=""}
+            PrivateItemEditor(item,personalAppearance,!busy,error,{id,body->if(item.optBoolean("_quick_reschedule"))reschedulePrivateItem(id,body) else savePrivateItem(id,body)},::deletePrivateItem,::snoozePrivateItem,{PrivateAttachments(item)}){privateEditor=null;error=""}
         }
         if(!locked)workCreateKind?.let { kind ->
             WorkCreateDialog(kind,workBusy,workError,::createWork,workCreateDay){workCreateKind=null;workCreateDay="";workError=""}
@@ -1251,7 +1253,8 @@ class MainActivity : ComponentActivity() {
                             privateAgenda,{privateSection=it},privateAlertsEnabled,{togglePrivateAlerts()}, {connection?.str("url")?.takeIf{it.isNotBlank()}?.let{launchExternal(it)}},{item->error="";privateEditor=item}){openArea(NextDoArea.TRIPS)}
                         else PrivateAgendaScreen(privateSection,privateAgenda,personalAppearance,session.isNotBlank()&&!busy,privateProblem,{privateSection=""},{refreshPrivateAgenda()},
                             {item->error="";privateEditor=item},
-                            {item->savePrivateItem(item.str("id"),JSONObject().put("status","done").put("expected_due",item.opt("due_at")?:JSONObject.NULL))})
+                            {item->savePrivateItem(item.str("id"),JSONObject().put("status","done").put("expected_due",item.opt("due_at")?:JSONObject.NULL))},
+                            {item->error="";privateEditor=JSONObject(item.toString()).put("_quick_reschedule",true)})
                     }
                     area==NextDoArea.SETTINGS -> SettingsLanding()
                     else -> NextDoDashboard(!busy,session.isNotBlank(),offlineMeta!=null,workAgenda,workConnection!=null,workBusy,workError,{filter->openArea(NextDoArea.WORK);workFilter=filter},{id->loadWorkDetail(id)},{refreshWork()},{kind,day->openWorkCreate(kind,day)}){openArea(it)}
