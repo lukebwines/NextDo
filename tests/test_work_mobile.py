@@ -333,3 +333,20 @@ def test_work_mobile_completes_only_authorized_courses(tmp_path):
  assert act(first_device,'reopen_course',first,current_revision).status_code==200
  assert c.get(f'/api/tasks/{tid}').json()['status']=='doing'
  c.close()
+
+
+def test_quick_reschedule_keeps_fields_and_checks_revision(tmp_path):
+ c,h=init(tmp_path);m="/api/mobile/v1/work";p="/api/work-mobile"
+ tid=c.post("/api/tasks",headers=h,json={"title":"Impegno sintetico","description":"Fonte da conservare","due_at":"2030-05-04","reminders":[60],"labels":["Test"]}).json()["id"]
+ code=c.post(p+"/pair",headers=h).json()["code"]
+ token=c.post(m+"/pair",json={"code":code}).json()["device_token"]
+ headers={"Authorization":"Bearer "+token}
+ path=m+"/agenda/"+str(tid)
+ detail=c.get(path,headers=headers).json()
+ body={"revision":detail["revision"],"due_at":"2030-05-05"}
+ assert c.post(path+"/reschedule",headers=headers,json={**body,"due_at":"2030-02-31"}).status_code==400
+ assert c.post(path+"/reschedule",headers=headers,json=body).status_code==200
+ assert c.post(path+"/reschedule",headers=headers,json=body).status_code==409
+ web=next(t for t in c.get("/api/tasks").json() if t["id"]==tid)
+ assert (web["title"],web["description"],web["due_at"],web["labels"],web["reminders"])==("Impegno sintetico","Fonte da conservare","2030-05-05",["Test"],[60])
+ c.close()

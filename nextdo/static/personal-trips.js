@@ -76,12 +76,13 @@ const NextDoPersonal=(()=>{
    const {box,back}=modal(item.id?'Modifica impegno':createLabels[kind]);back.setAttribute('data-personal-modal','');
    const title=input('title','Titolo',item.title||''),desc=el('textarea',{class:'field',rows:'5',value:item.description||''});title.maxLength=250;
    const day=input('date','',String(item.due_at||'').slice(0,10),'date'),clock=input('time','',String(item.due_at||'').slice(11,16),'time');
+   const initialDay=day.value,initialClock=clock.value;
    const type=select('kind',kinds.map(([k,l])=>[k,l]),item.kind||kind);
    const status=select('status',[['review','Da verificare'],['todo',item.status==='review'?'Conferma · Da fare':'Da fare'],['done',item.status==='review'?'Conferma e completa':'Completato']],item.status||'todo');
    const priority=select('priority',[['low','Bassa'],['normal','Normale'],['high','Alta'],['urgent','Urgente']],item.priority||'normal');
    const repeat=select('recurrence',[['none','Mai'],['daily','Ogni giorno'],['weekly','Ogni settimana'],['monthly','Ogni mese'],['yearly','Ogni anno']],item.recurrence||'none');
    const commit=btn('Salva',async()=>{if(busy||token!==generation)return;if(!title.value.trim()){msg('Inserisci il titolo',true);title.focus();return}if(item.status==='review'&&status.value==='done'&&!confirm('Confermare e completare questo impegno?'))return;busy=true;try{
-    const due=day.value?(day.value+(clock.value?'T'+clock.value+':00':'')):null;
+    const due=item.id&&day.value===initialDay&&clock.value===initialClock?(item.due_at??null):day.value?(day.value+(clock.value?'T'+clock.value+':00':'')):null;
     if(clock.value&&!day.value)throw Error('Inserisci anche la data');
     await api(path+'/items'+(item.id?'/'+item.id:''),{method:'POST',body:JSON.stringify({title:title.value,description:desc.value,kind:type.value,due_at:due,status:status.value,priority:priority.value,recurrence:type.value==='task'&&due?repeat.value:'none',expected_due:item.due_at??null})});
     back.remove();if(token===generation){if(!options.stay)section=type.value;if(section!=='trips')render(main);else msg('Impegno salvato')}

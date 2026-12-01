@@ -1116,10 +1116,14 @@ class MainActivity : ComponentActivity() {
         if(!locked && (area==NextDoArea.WORK||area==NextDoArea.HOME)) workDetail?.let { detail ->
             WorkDetailDialog(detail,workBusy,{directions->navigate(detail,directions)},{action->reviewWork(detail,action)},
                 {workEdit=detail;workDetail=null;workError=""},
-                {action,courseId->changeWork { api,token->api.action(token,detail.getLong("id"),detail.str("revision"),action,courseId) }}){workDetail=null}
+                {action,courseId->changeWork { api,token->api.action(token,detail.getLong("id"),detail.str("revision"),action,courseId) }},
+                {workEdit=JSONObject(detail.toString()).put("_quick_reschedule",true);workDetail=null;workError=""}){if(!workBusy)workDetail=null}
         }
         if(!locked)workEdit?.let { detail ->
-            WorkEditDialog(detail,workBusy,workError,{body->changeWork { api,token->api.edit(token,detail.getLong("id"),body) }}){workEdit=null;workError=""}
+            WorkEditDialog(detail,workBusy,workError,{body->changeWork { api,token->
+                if(detail.optBoolean("_quick_reschedule"))api.reschedule(token,detail.getLong("id"),body)
+                else api.edit(token,detail.getLong("id"),body)
+            }}){workDetail=JSONObject(detail.toString()).apply{remove("_quick_reschedule")};workEdit=null;workError=""}
         }
         if(!locked && pdf != null) {
             PdfScreen()

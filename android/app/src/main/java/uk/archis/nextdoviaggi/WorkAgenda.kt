@@ -55,6 +55,7 @@ internal class WorkApi(private val base:String){
     }
     fun create(token:String,body:JSONObject)=api.obj("/work/agenda",token,body)
     fun edit(token:String,id:Long,body:JSONObject)=api.obj("/work/agenda/$id/edit",token,body)
+    fun reschedule(token:String,id:Long,body:JSONObject)=api.obj("/work/agenda/$id/reschedule",token,body)
     fun action(token:String,id:Long,revision:String,action:String,courseId:Long?)=
         api.obj("/work/agenda/$id/action",token,JSONObject().put("revision",revision).put("action",action).apply {
             courseId?.let { put("course_id",it) }
@@ -258,7 +259,7 @@ internal fun WorkCreateDialog(kind:String,busy:Boolean,error:String,save:(JSONOb
     )
 }
 @Composable
-internal fun WorkDetailDialog(detail:JSONObject,busy:Boolean,onMap:(Boolean)->Unit,onReview:(String)->Unit,onEdit:()->Unit,onAction:(String,Long?)->Unit,close:()->Unit){
+internal fun WorkDetailDialog(detail:JSONObject,busy:Boolean,onMap:(Boolean)->Unit,onReview:(String)->Unit,onEdit:()->Unit,onAction:(String,Long?)->Unit,onReschedule:()->Unit,close:()->Unit){
     var confirmComplete by remember(detail){mutableStateOf(false)}
     var confirmDelete by remember(detail){mutableStateOf(false)}
     AlertDialog(onDismissRequest=close,title={Text(detail.str("title"))},text={
@@ -273,6 +274,7 @@ internal fun WorkDetailDialog(detail:JSONObject,busy:Boolean,onMap:(Boolean)->Un
             if(detail.str("description").length>12000)Text("Descrizione lunga: consulta il testo completo sul web.",fontSize=12.sp)
             if(detail.optBoolean("can_edit")){
                 OutlinedButton(onClick=onEdit,enabled=!busy){Text("Modifica")}
+                if(detail.str("status")!="done")OutlinedButton(onClick=onReschedule,enabled=!busy){Text("Riprogramma")}
                 TextButton(onClick={confirmDelete=true},enabled=!busy){Text("Elimina")}
             }
             if(detail.optBoolean("can_toggle")){
@@ -307,22 +309,33 @@ internal fun WorkEditDialog(detail:JSONObject,busy:Boolean,error:String,save:(JS
     var date by remember(detail){mutableStateOf(initialDate)}
     var time by remember(detail){mutableStateOf(initialTime)}
     var priority by remember(detail){mutableStateOf(detail.str("priority"))}
-    val allowEmpty=detail.str("kind")!="appointment" || detail.str("status")=="review" || initialDate.isBlank()
+    val quick=detail.optBoolean("_quick_reschedule")
+    val allowEmpty=!quick&&(detail.str("kind")!="appointment" || detail.str("status")=="review" || initialDate.isBlank())
+    val changed=title!=detail.str("title")||description!=detail.str("description")||date!=initialDate||time!=initialTime||priority!=detail.str("priority")
+    var discard by remember(detail){mutableStateOf(false)}
+    val cancel:()->Unit={if(!busy){if(changed)discard=true else close()}}
     AlertDialog(
-        onDismissRequest={if(!busy)close()},title={Text("Modifica impegno professionale")},
+        onDismissRequest=cancel,title={Text(if(quick)"Riprogramma impegno" else "Modifica impegno professionale")},
         text={Column(Modifier.heightIn(max=450.dp).verticalScroll(rememberScrollState())){
             if(error.isNotBlank())Text(error,color=RedWork)
-            OutlinedTextField(title,{title=it},label={Text("Titolo")},singleLine=true,enabled=!busy)
+            if(quick)Text(detail.str("title")) else OutlinedTextField(title,{title=it},label={Text("Titolo")},singleLine=true,enabled=!busy)
             DateField("Data",date,{date=it;if(it.isBlank())time=""},enabled=!busy,clearable=allowEmpty)
             TimeField("Ora",time,{time=it},enabled=!busy&&date.isNotBlank())
-            OutlinedTextField(description,{description=it},label={Text("Descrizione")},enabled=!busy)
-            for(value in listOf("low","normal","high","critical"))FilterChip(priority==value,{priority=value},{Text(priorityName(value))},enabled=!busy)
+            if(!quick){
+                OutlinedTextField(description,{description=it},label={Text("Descrizione")},enabled=!busy)
+                for(value in listOf("low","normal","high","critical"))FilterChip(priority==value,{priority=value},{Text(priorityName(value))},enabled=!busy)
+            }
         }},
         confirmButton={TextButton(enabled=!busy&&title.isNotBlank()&&title.length<=250&&description.length<=50000&&(allowEmpty||date.isNotBlank()),onClick={
             val due=ItalianDateTime.storedDue(original,date,time)?:JSONObject.NULL
-            save(JSONObject().put("revision",detail.str("revision")).put("title",title.trim()).put("description",description)
-                .put("due_at",due).put("priority",priority))
+            val body=JSONObject().put("revision",detail.str("revision")).put("due_at",due)
+            if(!quick)body.put("title",title.trim()).put("description",description).put("priority",priority)
+            save(body)
         }){Text("Salva")}},
-        dismissButton={TextButton(onClick=close,enabled=!busy){Text("Annulla")}}
+        dismissButton={TextButton(onClick=cancel,enabled=!busy){Text("Annulla")}}
     )
+    if(discard)AlertDialog(onDismissRequest={discard=false},title={Text("Annullare le modifiche?")},
+        text={Text("Le modifiche non salvate andranno perse.")},
+        confirmButton={TextButton(onClick={discard=false;close()}){Text("Abbandona")}},
+        dismissButton={TextButton(onClick={discard=false}){Text("Continua")}})
 }

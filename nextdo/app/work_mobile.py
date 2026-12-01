@@ -36,6 +36,10 @@ class MobileWorkAction(BaseModel, extra="forbid"):
  action: Literal["complete","reopen","complete_course","reopen_course","delete"]
  course_id: int | None = Field(default=None,gt=0)
 
+class MobileWorkReschedule(BaseModel, extra="forbid"):
+ revision: str = Field(pattern=r"^[a-f0-9]{64}$")
+ due_at: str = Field(min_length=10,max_length=32)
+
 class MobileWorkEdit(BaseModel, extra="forbid"):
  revision: str = Field(pattern=r"^[a-f0-9]{64}$")
  title: str = Field(min_length=1,max_length=250)
@@ -317,7 +321,23 @@ def register(app,*,conn,user,csrf,accessible,tz,record,data_path,iso,create_task
      if due_time<start_time:fail(400,"La scadenza precede la data di inizio")
    c.execute("UPDATE tasks SET title=?,description=?,priority=?,due_at=?,updated_at=? WHERE id=?",
              (b.title.strip(),b.description,b.priority,b.due_at,iso(),tid))
+   if b.due_at!=t["due_at"]:c.execute("UPDATE reminders SET notified_at=NULL WHERE task_id=?",(tid,))
    record(c,u["id"],"mobile_edit","task",tid)
+  return {"ok":True}
+ @app.post("/api/mobile/v1/work/agenda/{tid}/reschedule")
+ def reschedule(tid:int,req:Request,b:MobileWorkReschedule):
+  with conn() as c:
+   c.execute("BEGIN IMMEDIATE")
+   u,t=require_management(c,req,tid,b.revision)
+   if not workspace.can_write(c,u,t):fail(403,"Modifica non autorizzata")
+   if t["status"]=="done":fail(409,"Riaprire l’impegno prima di riprogrammarlo")
+   if not re.fullmatch(r"\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:\d{2})?)?",b.due_at) or not day_info(b.due_at,tz)[0]:
+    fail(400,"Data non valida")
+   validate_reschedule(t,b.due_at,tz)
+   if b.due_at!=t["due_at"]:
+    c.execute("UPDATE tasks SET due_at=?,updated_at=? WHERE id=?",(b.due_at,iso(),tid))
+    c.execute("UPDATE reminders SET notified_at=NULL WHERE task_id=?",(tid,))
+    record(c,u["id"],"mobile_reschedule","task",tid)
   return {"ok":True}
  @app.post("/api/mobile/v1/work/agenda/{tid}/action")
  def action(tid:int,req:Request,b:MobileWorkAction):

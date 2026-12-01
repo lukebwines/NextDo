@@ -94,7 +94,7 @@ internal fun NextDoDashboard(enabled:Boolean,connected:Boolean,hasOffline:Boolea
         OutlinedButton(onClick={openWork("week")},enabled=enabled,modifier=Modifier.weight(1f)) {
             Icon(Icons.Default.CalendarToday,null,Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
-            Text("Calendario")
+            Text("Agenda settimanale")
         }
         OutlinedButton(onClick={open(NextDoArea.TRIPS)},enabled=enabled,modifier=Modifier.weight(1f)) {
             Icon(Icons.Default.Flight,null,Modifier.size(18.dp))

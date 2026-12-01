@@ -494,6 +494,7 @@ function taskForm(t=null,kind='task',suggestion=null,preferences={}){
  function syncAppointment(){const wanted=unknownTime.checked?'date':'datetime-local';if(due.type!==wanted){const old=due.value;due.type=wanted;due.value=wanted==='date'?old.slice(0,10):old.length===10?old+'T00:00':old;} }
  unknownTime.addEventListener('change',syncAppointment);type.addEventListener('change',syncAppointment);syncAppointment();
  const start=input('start_at','',dtLocal(t?.start_at||suggestion?.start_at),'datetime-local');
+ const initialDue=due.value,initialDateOnly=unknownTime.checked,initialStart=start.value;
  const rec=select('recurrence',[['none','Nessuna'],['daily','Giornaliera'],['weekly','Settimanale'],['monthly','Mensile'],['yearly','Annuale']],t?.recurrence||suggestion?.recurrence||'none');
  const grp=select('group_id',[['','Privata (nessun gruppo)'],...S.groups.map(g=>[String(g.id),g.name])],t?.group_id||'');
  const assigned=select('assigned_to',[['','Non assegnata'],...S.users.map(u=>[String(u.id),u.display_name])],t?.assigned_to||'');
@@ -585,8 +586,8 @@ function taskForm(t=null,kind='task',suggestion=null,preferences={}){
    const mins=reminders.value.split(',').map(x=>x.trim()).filter(Boolean).map(Number);
   const data={
    title:title.value,description:desc.value,address:address.value,kind:type.value,priority:pr.value,status:st.value,
-   start_at:start.value?new Date(start.value).toISOString():null,
-    due_at:due.value?(unknownTime.checked?due.value:new Date(due.value).toISOString()):null,recurrence:rec.value,
+   start_at:editing&&start.value===initialStart?(t.start_at??null):start.value?new Date(start.value).toISOString():null,
+    due_at:editing&&due.value===initialDue&&unknownTime.checked===initialDateOnly?(t.due_at??null):due.value?(unknownTime.checked?due.value:new Date(due.value).toISOString()):null,recurrence:rec.value,
    group_id:scope.value==='group'&&grp.value?Number(grp.value):null,assigned_to:scope.value==='personal'?null:assigned.value?Number(assigned.value):null,
    completion_mode:modeWrap.hidden?'global':mode.value,display_enabled:scope.value==='group'&&display.checked,scope:scope.value,project_id:scope.value==='project'&&project.value?Number(project.value):null,
    labels:labels.value.split(',').map(x=>x.trim()).filter(Boolean),
