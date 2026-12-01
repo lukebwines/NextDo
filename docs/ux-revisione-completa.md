@@ -68,3 +68,9 @@ Paginazione visuale di 50 elementi nelle liste professionali e personali, conteg
 - Creazione/modifica progetti e assegnazioni CdS (colleghi e collaboratori Lists): protezione dell'annullamento e della scrittura; nessun cambiamento ai permessi o agli endpoint.
 - Sul commit 6b29ce9284576d0687fd05f7e40ca5eba8a3c507: API e regressioni Python/JavaScript, browser Chromium e compilazione/lint/test Android con assembleRelease riusciti. I commit successivi richiedono nuova verifica CI; gli esiti precedenti non certificano la nuova revisione.
 - Restano da verificare i percorsi residui della matrice di audit, la distribuzione dell'APK firmato e l'aggiornamento dell'ambiente effettivo. Non dichiarare pronto il rilascio sulla sola base della compilazione.
+
+## Decima tranche – protezione delle bozze di viaggio
+- Editor generico dei viaggi (inclusi budget, spese, guide, eventi) e prenotazioni: conferma dell'annullamento, blocco dei controlli durante la scrittura, riattivazione dopo l'esito, mantenimento della bozza in caso di errore.
+- Modifica strutturale dei campi personalizzati di una prenotazione (aggiunta e rimozione) considerata una bozza non salvata.
+- Verifica Chromium aggiunta: annullare la chiusura di una prenotazione modificata conserva il titolo, confermare permette di uscire senza salvare. Test automatici dei nuovi commit da verificare.
+- Baseline precedente `64de27c1ad8920afb7f87c81521885b8acde0e1e`: CI API 180 test superati (1145 warning), Chromium e Android superati. Non costituisce prova del nuovo commit o del rilascio firmato. Restano le verifiche di audit e la pubblicazione Android secondo il workflow esistente.
