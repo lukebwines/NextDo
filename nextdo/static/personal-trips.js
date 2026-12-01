@@ -212,12 +212,30 @@ const NextDoPersonal=(()=>{
    if(items===null)agenda.append(paragraph('Agenda non disponibile. Riprova.'));
    else{
     const rows=items.filter(x=>x.kind===section);
-    if(!rows.length)agenda.append(paragraph('Nessun elemento.'));
-    for(const x of rows){
-     const statusLabel={review:'Da verificare',todo:'Da fare',done:'Completato'}[x.status];
-     agenda.append(el('button',{class:'personal-item-row',type:'button',onclick:()=>editItem(section,x)},[
+    const search=input('personal-search','Cerca impegni','','search');
+    search.setAttribute('aria-label','Cerca impegni');
+    const status=select('personal-status',[['open','Aperti'],['review','Da verificare'],['done','Completati'],['all','Tutti']],'open');
+    status.setAttribute('aria-label','Filtra gli impegni per stato');
+    const results=el('div',{class:'personal-agenda-results'});
+    const normalize=value=>String(value||'').normalize('NFD').replace(/\p{M}/gu,'').toLocaleLowerCase('it');
+    function showItems(){
+     const q=normalize(search.value.trim());
+     const matches=rows.filter(x=>
+      (status.value==='all'||(status.value==='open'?x.status!=='done':x.status===status.value))&&
+      normalize(x.title+' '+(x.description||'')).includes(q)
+     );
+     results.replaceChildren();
+     if(!matches.length)results.append(paragraph('Nessun impegno corrispondente.'));
+     for(const x of matches){
+      const statusLabel={review:'Da verificare',todo:'Da fare',done:'Completato'}[x.status];
+      results.append(el('button',{class:'personal-item-row',type:'button',onclick:()=>editItem(x.kind,x)},[
        el('div',{},[node('strong','',x.title),node('p','sub',[x.due_at?fmt(x.due_at):'Senza data',statusLabel,x.recurrence&&x.recurrence!=='none'?'Ricorrente':'',x.snoozed_until?'Rinviato: '+fmt(x.snoozed_until):'',x.priority==='urgent'?'Urgente':''].filter(Boolean).join(' · '))]),ico('chevron')]));
+     }
     }
+    search.addEventListener('input',showItems);
+    status.addEventListener('change',showItems);
+    agenda.append(toolbar(search,status),results);
+    showItems();
    }
    shell.append(hero,agenda);
   }else{

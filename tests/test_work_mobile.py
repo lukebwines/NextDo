@@ -1,4 +1,4 @@
-from test_workspace import init,create_user,sign_in
+from test_workspace import init,create_course,create_user,sign_in
 def test_work_agenda_pair_permissions(tmp_path):
  c,h=init(tmp_path);p="/api/work-mobile";m="/api/mobile/v1/work"
  alice=create_user(c,h,"alice")
@@ -289,4 +289,47 @@ def test_work_management_checks_permissions_and_syncs_open_and_completed(tmp_pat
  assert c.post(permission,headers=h,json={'enabled':True}).status_code==200
  assert act(own_path,'delete',detail(own_path)['revision']).status_code==200
  assert c.get('/api/tasks/'+str(own)).status_code==404
+ c.close()
+
+
+def test_work_mobile_completes_only_authorized_courses(tmp_path):
+ c,h=init(tmp_path)
+ alice=create_user(c,h,'alice')
+ bob=create_user(c,h,'bob')
+ first=create_course(c,h,'MZ1')
+ second=create_course(c,h,'MZ2')
+ for course,member in ((first,alice),(second,bob)):
+  assert c.put(f'/api/courses/{course}/assignees',headers=h,json={'user_ids':[member]}).status_code==200
+ task=c.post('/api/tasks',headers=h,json={
+  'title':'Scadenza sintetica per CdS','scope':'common','completion_mode':'per_course'
+ })
+ assert task.status_code==200,task.text
+ tid=task.json()['id']
+ agenda='/api/mobile/v1/work/agenda'
+ path=f'{agenda}/{tid}'
+ def pair(name):
+  sign_in(c,h,name)
+  code=c.post('/api/work-mobile/pair',headers=h).json()['code']
+  device=c.post('/api/mobile/v1/work/pair',json={'code':code}).json()['device_token']
+  did=c.get('/api/work-mobile/devices').json()[0]['id']
+  assert c.post(f'/api/work-mobile/devices/{did}/creation',headers=h,json={'enabled':True}).status_code==200
+  return {'Authorization':'Bearer '+device}
+ def act(device,action,course,revision):
+  return c.post(path+'/action',headers=device,json={'revision':revision,'action':action,'course_id':course})
+ first_device=pair('alice')
+ first_detail=c.get(path,headers=first_device).json()
+ assert not first_detail['can_toggle']
+ assert [row['id'] for row in first_detail['courses']]==[first]
+ assert act(first_device,'complete_course',second,first_detail['revision']).status_code==403
+ assert act(first_device,'complete_course',first,first_detail['revision']).status_code==200
+ assert c.get(f'/api/tasks/{tid}').json()['status']=='doing'
+ second_device=pair('bob')
+ second_detail=c.get(path,headers=second_device).json()
+ assert [row['id'] for row in second_detail['courses']]==[second]
+ assert act(second_device,'complete_course',second,second_detail['revision']).status_code==200
+ assert c.get(f'/api/tasks/{tid}').json()['status']=='done'
+ assert [row['id'] for row in c.get(agenda,headers=first_device,params={'completed':True}).json()['items']]==[tid]
+ current_revision=c.get(path,headers=first_device).json()['revision']
+ assert act(first_device,'reopen_course',first,current_revision).status_code==200
+ assert c.get(f'/api/tasks/{tid}').json()['status']=='doing'
  c.close()

@@ -143,3 +143,5 @@
 
 .personal-agenda{display:grid;gap:10px;margin:20px 0;color:var(--personal-text)}
 .personal-agenda h2{margin:0 0 8px;color:var(--personal-text);font-size:21px}.personal-item-row{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;padding:16px;text-align:left;color:var(--personal-text);background:var(--personal-card);border:1px solid var(--personal-line);border-radius:16px;cursor:pointer}.personal-item-row strong{overflow-wrap:anywhere}.personal-item-row .sub{margin:5px 0 0;color:var(--personal-muted)}.personal-item-row .ico{flex:none;color:var(--personal-muted)}.personal-item-row:hover{border-color:var(--personal-accent)}
+
+.personal-agenda-results{display:grid;gap:8px;min-width:0}
