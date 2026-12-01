@@ -2,12 +2,15 @@ name: NextDo Connect HTTPS lab
 on:
   push:
     branches: [dev/nextdo-connect-https]
+  pull_request:
+    branches: [dev/nextdo-connect-conferme]
+    paths: ['integrations/nextdo-connect/**', '.github/workflows/connect-https-lab.yml']
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
   synthetic:
-    if: github.ref == 'refs/heads/dev/nextdo-connect-https'
+    if: github.ref == 'refs/heads/dev/nextdo-connect-https' || (github.event_name == 'pull_request' && github.head_ref == 'dev/nextdo-connect-https' && github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
