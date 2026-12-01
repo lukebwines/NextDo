@@ -16,6 +16,7 @@ function nextDoConfirmBack(){
  return true;
 }
 function nextDoCanDismissModal(modal){
+ if(modal.hasAttribute('data-nextdo-saving')){msg('Salvataggio in corso.',true);return false}
  if(S.view==='personal'&&NextDoPersonal.isBusy()){msg('Operazione in corso: attendere il completamento.',true);return false}
  return !nextDoDirtyModals.has(modal)||confirm('Chiudere la finestra? Le modifiche non salvate andranno perse.');
 }
@@ -228,17 +229,18 @@ function quickReschedule(item,initialDay,personal,save,onSaved,onError){
  ]);
  const form=el('form',{class:'formgrid'});
  const submit=el('button',{type:'submit',class:'btn primary',text:'Salva nuova data'});
- form.append(field('Nuova data',day),field('Ora (facoltativa)',clock),el('div',{class:'full'},[shortcuts]),el('div',{class:'actions full'},[btn('Annulla',()=>back.remove()),submit]));
+ const cancel=btn('Annulla',()=>{if(nextDoCanDismissModal(back))back.remove()});
+ form.append(field('Nuova data',day),field('Ora (facoltativa)',clock),el('div',{class:'full'},[shortcuts]),el('div',{class:'actions full'},[cancel,submit]));
  box.append(node('strong','',item.title),node('p','sub','Data attuale: '+fmt(item.due_at)),node('p','sub','Cambia la scadenza o l’appuntamento, non soltanto il promemoria. Lo stato e gli altri dati restano invariati.'),form);
  let saving=false;
  form.addEventListener('submit',async e=>{
   e.preventDefault();if(saving||!back.isConnected||!day.value)return;
   let due=day.value;
   if(clock.value){const raw=day.value+'T'+clock.value+':00';due=personal?raw:new Date(raw).toISOString()}
-  saving=true;submit.disabled=true;
+  saving=true;submit.disabled=true;cancel.disabled=true;back.setAttribute('data-nextdo-saving','');
   try{await save(due);back.remove();await onSaved();msg('Impegno riprogrammato')}
   catch(e){if(onError)onError(e);else msg(e.message,true)}
-  finally{saving=false;submit.disabled=false}
+  finally{saving=false;submit.disabled=false;cancel.disabled=false;back.removeAttribute('data-nextdo-saving')}
  });
 }
 function workReschedule(item,day=''){
@@ -747,7 +749,7 @@ function interactiveCalendar(panel,state,options){
    for(const name of weekday)grid.append(node('div','day head',name));
    for(const day of days){
     const d=new Date(day+'T12:00:00'),events=byDay(day);
-    const cell=el('div',{class:'day '+(d.getMonth()!==month.getMonth()?'outside ':'')+(day===today()?'today ':'')+(day===state.day?'selected-day ':'')});
+    const cell=el('div',{'data-calendar-day':day,class:'day '+(d.getMonth()!==month.getMonth()?'outside ':'')+(day===today()?'today ':'')+(day===state.day?'selected-day ':'')});
     cell.append(el('button',{type:'button',class:'calendar-day-number','aria-pressed':String(day===state.day),'aria-label':'Seleziona '+fmt(day)+' · '+events.length+' impegni',onclick:()=>selectDay(day)},[String(d.getDate())]),node('span','calendar-day-count',events.length?String(events.length):''));
     for(const t of events){
      const event=el('button',{type:'button',class:'item '+(t.status==='review'?'review':t.kind==='appointment'?'appointment':t.kind==='note'?'note':'deadline')+(t.status==='done'?' done':''),onclick:()=>options.edit(t),title:t.title},[t.title]);
@@ -759,7 +761,7 @@ function interactiveCalendar(panel,state,options){
      cell.append(event);
     }
     cell.addEventListener('dragover',e=>{if(dragging&&options.day(dragging)!==day){e.preventDefault();e.dataTransfer.dropEffect='move';cell.classList.add('calendar-drop')}});
-    cell.addEventListener('dragleave',e=>{if(!cell.contains(e.relatedTarget))cell.classList.remove('calendar-drop')});
+    cell.addEventListener('dragleave',e=>{if(!(e.relatedTarget instanceof Node)||!cell.contains(e.relatedTarget))cell.classList.remove('calendar-drop')});
     cell.addEventListener('drop',e=>{if(!dragging)return;e.preventDefault();cell.classList.remove('calendar-drop');const t=dragging;dragging=null;if(options.day(t)!==day)options.move(t,day)});
     grid.append(cell);
    }
