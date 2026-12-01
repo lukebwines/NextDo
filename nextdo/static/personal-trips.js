@@ -408,11 +408,23 @@ const NextDoPersonal=(()=>{
   if(!list.length)root.append(el('section',{class:'travel-library-empty'},[el('span',{class:'travel-library-empty-icon'},[ico('plane')]),node('h2','','La tua prossima avventura inizia qui'),paragraph('Non hai ancora viaggi salvati. Creane uno oppure importa un archivio NextDo.'),btn('Crea il primo viaggio',newTrip,'primary')]));
  }
  async function load(id){if(trip&&trip.manifest.trip.id!==id&&!canLeave())return;section='trips';const token=generation;try{const result=await api(path+'/trips/'+encodeURIComponent(id));if(token!==generation||S.view!=='personal')return;trip=result;selected=trip.manifest.days[0]?.date||'';tab='panoramica';render(main)}catch(e){report(e)}}
+ function freezeTripEditor(form,back){
+  const controls=[...form.querySelectorAll('input,textarea,select,button')].map(c=>[c,c.disabled]);
+  controls.forEach(([c])=>{c.disabled=true});
+  back.setAttribute('data-nextdo-saving','');
+  return ()=>{controls.forEach(([c,wasDisabled])=>{c.disabled=wasDisabled});back.removeAttribute('data-nextdo-saving')};
+ }
  function editor(title,fields,submit){
   const {box,back}=modal(title);back.setAttribute('data-personal-modal','');const f=el('form',{class:'formgrid'});const controls={};
   for(const [key,label,value,kind] of fields){const c=Array.isArray(kind)?select(key,kind):kind==='textarea'?el('textarea',{class:'field',rows:'4',value:value??''}):input(key,'',value??'',kind||'text');if(Array.isArray(kind))c.value=value??'';controls[key]=c;f.append(field(label,c))}
-  f.append(el('div',{class:'actions full'},[btn('Annulla',()=>back.remove()),el('button',{class:'btn primary',type:'submit',text:'Salva'})]));
-  f.addEventListener('submit',async e=>{e.preventDefault();if(busy)return;busy=true;try{await submit(Object.fromEntries(Object.entries(controls).map(([k,c])=>[k,c.value])));back.remove()}catch(e){report(e)}finally{busy=false}});box.append(f)
+  f.append(el('div',{class:'actions full'},[btn('Annulla',()=>{if(nextDoCanDismissModal(back))back.remove()}),el('button',{class:'btn primary',type:'submit',text:'Salva'})]));
+  f.addEventListener('submit',async e=>{
+   e.preventDefault();if(busy||!back.isConnected)return;
+   const values=Object.fromEntries(Object.entries(controls).map(([k,c])=>[k,c.value]));
+   const restore=freezeTripEditor(f,back);
+   busy=true;
+   try{await submit(values);back.remove()}catch(e){report(e)}finally{busy=false;restore()}
+  });box.append(f)
  }
  function newTrip(){editor('Nuovo viaggio',[['title','Titolo',''],['subtitle','Destinazioni',''],['start','Partenza','','date'],['end','Rientro','','date']],async b=>{const r=await api(path+'/trips',{method:'POST',body:JSON.stringify(b)});await load(r.id)})}
  async function save(change,onSaved=()=>{}){if(!trip)throw Error('Viaggio non selezionato');const token=generation,copy=clone(trip);change(copy);const r=await api(path+'/trips/'+encodeURIComponent(copy.manifest.trip.id),{method:'PUT',body:JSON.stringify(copy)});if(token!==generation||!trip)return;copy.revision=r.revision;trip=copy;onSaved();resetTimer();render(main)}
@@ -674,14 +686,14 @@ const NextDoPersonal=(()=>{
    const name=input('label','Nome campo',label),val=el('textarea',{class:'field',rows:'1',placeholder:'Valore',value}),item=el('div',{class:'travel-booking-field-row'},[name,val]);
    name.setAttribute('aria-label','Nome campo specifico');val.setAttribute('aria-label','Valore '+(label||'campo specifico'));
    const entry={name,val,item,suggested,original,initialName:name.value,initialValue:val.value};entries.push(entry);
-   item.append(btn('×',()=>{entries.splice(entries.indexOf(entry),1);item.remove()},'small'));rows.append(item);
+   item.append(btn('×',()=>{nextDoDirtyModals.add(back);entries.splice(entries.indexOf(entry),1);item.remove()},'small'));rows.append(item);
   }
   function insertFields(){const known=new Set(entries.map(x=>x.name.value.trim().toLowerCase()));for(const k of model().fields||[])if(!known.has(k.toLowerCase())){addRow(k,'',true);known.add(k.toLowerCase())}}
   for(const [k,v] of b.fields||[])addRow(k,v,false,[k,v]);
   kind.addEventListener('change',()=>{if(!existing)insertFields()});if(!existing)insertFields();
-  specific.append(node('h3','','Campi specifici e personalizzati'),paragraph('Le prenotazioni esistenti mantengono i campi originali. Usa il pulsante per aggiungere i suggerimenti del modello solo quando necessario.'),rows,toolbar(btn('+ Campo libero',()=>addRow(),'small'),btn('Aggiungi campi del modello',insertFields,'small')));
-  form.append(field('Dettagli originali (etichetta | valore)',details),specific,el('div',{class:'actions full'},[btn('Annulla',()=>back.remove()),el('button',{type:'submit',class:'btn primary',text:'Salva'})]));
-  form.addEventListener('submit',async e=>{e.preventDefault();if(busy)return;busy=true;try{
+  specific.append(node('h3','','Campi specifici e personalizzati'),paragraph('Le prenotazioni esistenti mantengono i campi originali. Usa il pulsante per aggiungere i suggerimenti del modello solo quando necessario.'),rows,toolbar(btn('+ Campo libero',()=>{nextDoDirtyModals.add(back);addRow()},'small'),btn('Aggiungi campi del modello',()=>{nextDoDirtyModals.add(back);insertFields()},'small')));
+  form.append(field('Dettagli originali (etichetta | valore)',details),specific,el('div',{class:'actions full'},[btn('Annulla',()=>{if(nextDoCanDismissModal(back))back.remove()}),el('button',{type:'submit',class:'btn primary',text:'Salva'})]));
+  form.addEventListener('submit',async e=>{e.preventDefault();if(busy||!back.isConnected)return;const restore=freezeTripEditor(form,back);busy=true;try{
    const v=Object.fromEntries(Object.entries(controls).map(([k,c])=>[k,c.value]));if(!v.title.trim())throw Error('Inserire un titolo');
    const fields=entries.filter(x=>x.original||(!x.suggested&&(x.name.value.trim()||x.val.value.trim()))||(x.suggested&&x.val.value.trim())).map(x=>x.original&&x.name.value===x.initialName&&x.val.value===x.initialValue?x.original:[x.name.value.trim(),x.val.value]);
    if(fields.some(([k])=>!k))throw Error('Inserire il nome di tutti i campi');
@@ -690,7 +702,7 @@ const NextDoPersonal=(()=>{
    if(!existing||changed){n.kind=kind.value;n.template_label=t.label;n.template_icon=t.icon;if(!v.type)n.type=t.label}
    else if(!Object.prototype.hasOwnProperty.call(b,'type')&&!v.type)delete n.type;
    await save(t=>{if(index<0)t.manifest.bookings.push(n);else t.manifest.bookings[index]=n});back.remove()
-  }catch(e){report(e)}finally{busy=false}});
+  }catch(e){report(e)}finally{busy=false;restore()}});
   box.append(form);
  }
  function guideEdit(g,index){
