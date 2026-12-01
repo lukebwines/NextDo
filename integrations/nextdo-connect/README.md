@@ -59,3 +59,12 @@ Lo staging attuale è un namespace privo di rete e comunica tramite ASGI in loca
 | Quick Tunnel temporaneo su una macchina di collaudo separata | Gratuito, senza acquisto di dominio. Richiede autorizzazione e una macchina di sviluppo che possa mantenerlo attivo | L’indirizzo temporaneo è pubblico. Va esposto solo un backend sintetico, con credenziali temporanee e ingressi limitati. L’indirizzo cessa di funzionare allo spegnimento del tunnel. Il Raspberry e Home Assistant restano fuori dal percorso. |
 
 Un assistente futuro nel Web o nell’APK può riusare i servizi server e il flusso di conferma. Questa modifica non configura un motore conversazionale esterno.
+
+## Criteri di accettazione Sites (separati dal rilascio Web e Android)
+
+- Eseguire i test di contratto e HTTPS locale, oltre ai test delle API di lettura e scrittura. Non confondere TLS locale con la raggiungibilità dall'hosting Sites.
+- Aprire il Site esistente in Work e verificare i metodi MCP effettivamente richiesti dall'hosting. Confrontare l'identità autenticata ricevuta lato server: mai fidarsi di header controllabili direttamente da visitatori. Inizialmente usare soltanto dati sintetici e condivisione privata.
+- Verificare che un'origine HTTPS separata, temporanea e sintetica sia raggiungibile dall'hosting e dal browser. Non usare il Raspberry, il backend istituzionale o credenziali reali per il collaudo. Il tunnel privato OpenAI documentato per workspace Enterprise idonei non costituisce una soluzione verificata per Plus (https://help.openai.com/en/articles/20001606-connecting-chatgpt-sites-to-private-services-with-tunnels).
+- Il proprietario deve pubblicare il Site per creare il plugin e poi installarlo/connetterlo (https://help.openai.com/en/articles/20001547-hosting-a-plugin-with-chatgpt-sites). Pubblicazione privata, non pubblica; nessuna integrazione reale senza successiva autorizzazione.
+- Collaudare dal plugin installato: otto letture, tre proposte in entrambe le aree, nessuna modifica prima del consenso, conferma nell'interfaccia, nuova lettura, revoca, rifiuto di credenziali e identità errate, indisponibilità senza fallback a demo. Ripetere su mobile se supportato.
+- Registrare esiti effettivi e versione del Site, senza token, dati personali o credenziali. Il test HTTPS locale non autorizza il rilascio in produzione.
