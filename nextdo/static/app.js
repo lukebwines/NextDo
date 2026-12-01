@@ -934,7 +934,26 @@ function calendar(main){
  });
 }
 function coursesView(main){const card=el('section',{class:'card'});card.append(node('h2','','Anagrafica CdS'));if(S.me.role==='admin'){card.append(btn('+ Aggiungi CdS',()=>courseForm(),'primary'),node('p','muted','Import CSV UTF-8 con intestazioni code,name. I codici devono rispettare il formato M seguito da 2–3 caratteri alfanumerici.'));const upload=el('input',{type:'file',accept:'.csv',class:'field'});card.append(upload,btn('Importa CSV',async()=>{if(!upload.files[0])return;const form=new FormData();form.append('file',upload.files[0]);try{const r=await api('/courses/import',{method:'POST',body:form});msg(`Importate ${r.imported} righe; righe scartate: ${r.rejected_lines.join(', ')||'nessuna'}`);await refresh();render()}catch(e){msg(e.message,true)}},'small'))}card.append(node('p','sub','L’elenco ufficiale non è precaricato: inserire o importare solo codici e denominazioni verificati.'));for(const c of S.courses){card.append(el('div',{class:'rowtask'},[node('div','taskmain',c.code+' — '+c.name+(c.active?'':' (non attivo)')),tag(S.tasks.filter(t=>t.courses.some(x=>x.id===c.id)&&t.status!=='done').length+' attività'),...(S.me.role==='admin'?[btn('Modifica',()=>courseForm(c),'small'),NextDoWorkspace.courseAdminButton(c)]:[])]))}main.append(card)}
-function courseForm(c){const {box,back}=modal(c?'Modifica CdS':'Nuovo CdS');const form=el('form',{class:'formgrid'}),code=input('code','Es. M...',c?.code||''),name=input('name','Denominazione ufficiale',c?.name||''),active=el('input',{type:'checkbox',checked:c?.active??true});form.append(field('Codice CdS',code),field('Denominazione',name),el('label',{class:'full'},[active,' Attivo']));form.append(el('div',{class:'actions full'},[btn('Annulla',()=>back.remove()),el('button',{type:'submit',class:'btn primary',text:'Salva'})]));form.addEventListener('submit',async e=>{e.preventDefault();try{await api('/courses'+(c?'/'+c.id:''),{method:c?'PUT':'POST',body:JSON.stringify({code:code.value,name:name.value,active:active.checked})});back.remove();await refresh();render()}catch(e){msg(e.message,true)}});box.append(form)}
+function courseForm(c){
+ const {box,back}=modal(c?'Modifica CdS':'Nuovo CdS');
+ const form=el('form',{class:'formgrid'}),code=input('code','Es. M...',c?.code||''),name=input('name','Denominazione ufficiale',c?.name||''),active=el('input',{type:'checkbox',checked:c?.active??true});
+ code.required=true;name.required=true;
+ const cancel=btn('Annulla',()=>{if(nextDoCanDismissModal(back))back.remove()});
+ const save=el('button',{type:'submit',class:'btn primary',text:'Salva'});
+ form.append(field('Codice CdS',code),field('Denominazione',name),el('label',{class:'full'},[active,' Attivo']),el('div',{class:'actions full'},[cancel,save]));
+ let saving=false;
+ form.addEventListener('submit',async e=>{
+  e.preventDefault();if(saving)return;
+  if(!code.value.trim()||!name.value.trim()){msg('Compilare codice e denominazione del CdS.',true);return}
+  saving=true;save.disabled=true;cancel.disabled=true;back.setAttribute('data-nextdo-saving','');
+  try{await api('/courses'+(c?'/'+c.id:''),{method:c?'PUT':'POST',body:JSON.stringify({code:code.value.trim(),name:name.value.trim(),active:active.checked})})}
+  catch(e){msg(e.message,true);return}
+  finally{saving=false;save.disabled=false;cancel.disabled=false;back.removeAttribute('data-nextdo-saving')}
+  back.remove();
+  try{await refresh();render()}catch(e){msg('CdS salvato. Aggiornamento della vista non riuscito: '+e.message,true)}
+ });
+ box.append(form);
+}
 function groupsView(main){
  const panel=el('section',{class:'card'});
  panel.append(node('h2','','Gruppi e collaborazione'));
