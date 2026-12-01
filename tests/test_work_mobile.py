@@ -244,3 +244,49 @@ def test_work_creation_requires_device_grant_and_is_idempotent(tmp_path):
  assert c.post(mobile+'/agenda',headers=device,json=body).status_code==403
  assert c.get(mobile+'/agenda',headers=device).status_code==200
  c.close()
+
+
+def test_work_management_checks_permissions_and_syncs_open_and_completed(tmp_path):
+ c,h=init(tmp_path)
+ pairing='/api/work-mobile'
+ agenda='/api/mobile/v1/work/agenda'
+ create_user(c,h,'manager')
+ sign_in(c,h,'manager')
+ own=c.post('/api/tasks',headers=h,json={'title':'Scadenza sintetica','due_at':'2030-05-04','labels':['Verifica'],'reminders':[60]}).json()['id']
+ sign_in(c,h,'admin')
+ shared=c.post('/api/tasks',headers=h,json={'title':'Scadenza condivisa','scope':'common'}).json()['id']
+ sign_in(c,h,'manager')
+ code=c.post(pairing+'/pair',headers=h).json()['code']
+ device={'Authorization':'Bearer '+c.post('/api/mobile/v1/work/pair',json={'code':code}).json()['device_token']}
+ device_id=c.get(pairing+'/devices').json()[0]['id']
+ permission=pairing+'/devices/'+device_id+'/creation'
+ own_path=f'{agenda}/{own}'
+ shared_path=f'{agenda}/{shared}'
+ detail=lambda path:c.get(path,headers=device).json()
+ act=lambda path,action,revision:c.post(path+'/action',headers=device,json={'revision':revision,'action':action})
+ original=detail(own_path)
+ assert not original['can_edit']
+ assert act(own_path,'complete',original['revision']).status_code==403
+ assert c.post(permission,headers=h,json={'enabled':True}).status_code==200
+ assert detail(own_path)['can_edit']
+ assert not detail(shared_path)['can_edit']
+ assert act(shared_path,'delete',detail(shared_path)['revision']).status_code==403
+ edit={'revision':original['revision'],'title':'Scadenza spostata da Android','description':'','priority':'high','due_at':'2030-05-05'}
+ assert c.post(own_path+'/edit',headers=device,json={**edit,'due_at':'2030-02-31'}).status_code==400
+ assert c.post(own_path+'/edit',headers=device,json=edit).status_code==200
+ assert c.post(own_path+'/edit',headers=device,json=edit).status_code==409
+ web=c.get('/api/tasks/'+str(own)).json()
+ assert (web['title'],web['due_at'],web['labels'],web['reminders'])==(edit['title'],edit['due_at'],['Verifica'],[60])
+ rev=detail(own_path)['revision']
+ assert act(own_path,'complete',rev).status_code==200
+ assert act(own_path,'complete',rev).status_code==409
+ assert own not in [row['id'] for row in c.get(agenda,headers=device).json()['items']]
+ assert own in [row['id'] for row in c.get(agenda,headers=device,params={'completed':True}).json()['items']]
+ assert act(own_path,'reopen',detail(own_path)['revision']).status_code==200
+ assert c.get('/api/tasks/'+str(own)).json()['status']=='todo'
+ assert c.post(permission,headers=h,json={'enabled':False}).status_code==200
+ assert act(own_path,'delete',detail(own_path)['revision']).status_code==403
+ assert c.post(permission,headers=h,json={'enabled':True}).status_code==200
+ assert act(own_path,'delete',detail(own_path)['revision']).status_code==200
+ assert c.get('/api/tasks/'+str(own)).status_code==404
+ c.close()

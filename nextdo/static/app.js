@@ -15,12 +15,16 @@ function nextDoConfirmBack(){
  if(forms.some(f=>nextDoDirtyForms.has(f)))return confirm('Potrebbero esserci modifiche non salvate. Tornare indietro?');
  return true;
 }
+function nextDoCanDismissModal(modal){
+ if(S.view==='personal'&&NextDoPersonal.isBusy()){msg('Operazione in corso: attendere il completamento.',true);return false}
+ return !nextDoDirtyModals.has(modal)||confirm('Chiudere la finestra? Le modifiche non salvate andranno perse.');
+}
 function nextDoInternalBack(){
  if(!S.me)return false;
  if(S.view==='personal'&&NextDoPersonal.isBusy()){msg('Operazione in corso: attendere il completamento.',true);return true}
  const dialogs=document.querySelectorAll('.modalback');
  const top=dialogs[dialogs.length-1];
- if(top){if(!nextDoDirtyModals.has(top)||confirm('Chiudere la finestra? Le modifiche non salvate andranno perse.'))top.remove();return true}
+ if(top){if(nextDoCanDismissModal(top))top.remove();return true}
  const menu=document.querySelector('.sidebar.menu-open');
  if(menu){menu.classList.remove('menu-open');menu.querySelector('.mobile-nav-toggle')?.setAttribute('aria-expanded','false');return true}
  if(S.view==='dashboard')return false;
@@ -54,7 +58,15 @@ function node(tag,cls,txt){return el(tag,{class:cls,text:txt})}
 function msg(t,error=false){const d=el('div',{class:'notice'+(error?' error':'')},[t]);document.body.append(d);setTimeout(()=>d.remove(),5000)}
 async function api(path,opts={}){let headers={'X-NextDo-CSRF':S.csrf,...(opts.headers||{})};if(opts.body&&!(opts.body instanceof FormData))headers['Content-Type']='application/json';const res=await fetch('api'+path,{credentials:'same-origin',...opts,headers});if(!res.ok){let d;try{d=await res.json()}catch{}throw Error(typeof d?.detail==='string'?d.detail:`Errore HTTP ${res.status}`)}return res.headers.get('content-type')?.includes('application/json')?res.json():res}
 const opt=(v,t)=>el('option',{value:v,text:t});const input=(name,placeholder='',value='',type='text')=>el('input',{class:'field',name,placeholder,value,type});
-const field=(title,control)=>el('div',{},[node('label','label',title),control]);
+let fieldId=0;
+function field(title,control){
+ const label=node('label','label',title);
+ if(control.matches('input,select,textarea')){
+  if(!control.id)control.id='nextdo-field-'+ ++fieldId;
+  label.htmlFor=control.id;
+ }
+ return el('div',{},[label,control]);
+}
 const select=(name,options,value='')=>{const s=el('select',{class:'field',name});for(const [v,t] of options)s.append(opt(v,t));s.value=value??'';return s};
 const wrap=(...x)=>el('div',{},x);const btn=(text,fn,cls='')=>el('button',{type:'button',class:'btn '+cls,onclick:fn,text});
 function fmt(d){if(!d)return 'Senza data';if(/^\d{4}-\d{2}-\d{2}$/.test(d)){const [y,m,day]=d.split('-').map(Number);return new Date(y,m-1,day).toLocaleDateString('it-IT',{dateStyle:'medium'})}const dt=new Date(d);return isNaN(dt)?d:dt.toLocaleString('it-IT',{dateStyle:'medium',timeStyle:'short'})}
@@ -313,7 +325,29 @@ function calendarExportForm(tasks){
  update();
 }
 function taskList(main,view){const tools=el('div',{class:'toolbar'});const search=input('q','Cerca testo, attività o note…');const csel=select('course',[['','Tutti i CdS'],...S.courses.map(c=>[String(c.id),c.code+' — '+c.name])]);const gsel=select('group',[['','Tutti i gruppi'],...S.groups.map(g=>[String(g.id),g.name])]);const status=select('status',[['','Tutti gli stati'],...Object.entries(statuses)]);const preset=select('preset',[['all','Tutte'],['review','Da verificare'],['urgent','Urgenti'],['overdue','Scadute / trascorse'],['today','Oggi'],['tomorrow','Domani'],['week','Prossimi 7 giorni'],['future','Oltre 7 giorni'],['undated','Senza data'],['done','Completate']],S.listPreset);search.value=S.searchTerm||'';for(const [control,label] of [[search,'Cerca attività'],[csel,'Filtra per CdS'],[gsel,'Filtra per gruppo'],[status,'Filtra per stato'],[preset,'Filtra per periodo o priorità']])control.setAttribute('aria-label',label);tools.append(search,csel,gsel,status,preset);if(S.dayFilter)tools.append(btn('Data: '+fmt(S.dayFilter)+' ×',()=>agendaOpen(),'small'));if(S.labelFilter)tools.append(btn('Etichetta: '+S.labelFilter+' ×',()=>changeView(view),'small'));if(['agenda','tasks','appointments','mine'].includes(view))tools.append(btn('Storico completo',()=>NextDoArchive.open('all',view==='agenda'?'agenda':view==='tasks'?'task':view==='appointments'?'appointment':'all'),'small'));if(view==='notes')tools.append(btn('+ Nota',()=>taskForm(null,'note'),'primary'));if(view==='tasks'&&S.me.role==='admin')tools.append(btn('Importa calendario Excel',calendarImportForm,'small'));if(view==='tasks'&&S.me.role==='admin')tools.append(btn('Email → Scadenze AI',emailIntakeForm,'small'));main.append(tools);const panel=el('section',{class:'card'});main.append(panel);function draw(){panel.replaceChildren();let tasks=S.tasks.filter(t=>view==='mine'?t.scope==='personal':view==='notes'?t.kind==='note':view==='archive'?t.status==='done':(view==='agenda'?['task','appointment'].includes(t.kind):t.kind===(view==='appointments'?'appointment':'task'))&&(t.status!=='done'||preset.value==='done'));tasks=tasks.filter(t=>(!search.value||(t.title+' '+t.description).toLowerCase().includes(search.value.toLowerCase()))&&(!csel.value||t.courses.some(c=>c.id==csel.value))&&(!gsel.value||t.group_id==gsel.value)&&(!status.value||t.status===status.value)&&(!S.labelFilter||(t.labels||[]).includes(S.labelFilter))&&agendaMatch(t,preset.value)&&(!S.dayFilter||dueDay(t)===S.dayFilter));panel.append(node('h2','',`${tasks.length} elementi`));if(tasks.some(canExportICS))panel.append(btn('Esporta ICS',()=>calendarExportForm(tasks),'small'));if(!tasks.length)panel.append(node('p','empty','Nessun elemento trovato'));tasks.sort(agendaOrder).forEach(t=>panel.append(taskrow(t)));if(['tasks','agenda'].includes(view)&&tasks.length)panel.append(el('details',{class:'list-analytics'},[node('summary','','Distribuzione per etichetta'),labelDistribution(tasks.filter(t=>t.status!=='done'))]))}for(const x of [search,csel,gsel,status,preset])x.addEventListener('input',draw);draw()}
-function modal(title){const back=el('div',{class:'modalback'}),box=el('div',{class:'modal'});box.append(node('h2','',title));back.append(box);back.addEventListener('click',e=>{if(e.target===back)back.remove()});document.body.append(back);return {back,box}}
+function modal(title){
+ const opener=document.activeElement;
+ const back=el('div',{class:'modalback'});
+ const box=el('div',{class:'modal',role:'dialog','aria-modal':'true','aria-label':title,tabindex:'-1'});
+ const close=()=>{if(nextDoCanDismissModal(back)){back.remove();if(opener?.isConnected)opener.focus()}};
+ box.append(node('h2','',title));
+ back.append(box);
+ back.addEventListener('click',e=>{if(e.target===back)close()});
+ box.addEventListener('keydown',e=>{
+  if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close();return}
+  if(e.key!=='Tab')return;
+  const controls=[...box.querySelectorAll('button,a[href],input,select,textarea,summary,[tabindex]')]
+   .filter(control=>!control.disabled&&control.tabIndex>=0&&control.getClientRects().length);
+  const target=e.shiftKey?controls.at(-1):controls[0];
+  const edge=e.shiftKey?controls[0]:controls.at(-1);
+  if(!target||document.activeElement===edge||!controls.includes(document.activeElement)){
+   e.preventDefault();(target||box).focus();
+  }
+ });
+ document.body.append(back);
+ box.focus({preventScroll:true});
+ return {back,box};
+}
 function checkboxes(title,values,selected=[]){const outer=el('div',{class:'full'}),region=el('div',{class:'checkboxes'});outer.append(node('label','label',title),region);for(const [v,l] of values){const cb=el('input',{type:'checkbox',value:String(v),checked:selected.includes(Number(v))});region.append(el('label',{},[cb,' '+l]))}return {outer,selected:()=>[...region.querySelectorAll('input:checked')].map(e=>Number(e.value))}}
 function nextDoMapLinks(query){
  query=String(query||'').trim();if(!query)return [];
@@ -1093,7 +1127,7 @@ init().catch(e=>{$('app').replaceChildren(node('div','authbox','Errore di avvio:
 
 async function workMobileEditor(){
  const {box,back}=modal('NextDo Android · Professionale');
- const code=node('p','sub','Il codice monouso dura 5 minuti. Il dispositivo associato accede all’agenda professionale per 30 giorni. Puoi autorizzare la creazione di impegni individuali per ciascun dispositivo.');
+ const code=node('p','sub','Il codice monouso dura 5 minuti. Il dispositivo associato accede all’agenda professionale per 30 giorni. Puoi autorizzare la gestione per ciascun dispositivo, con i permessi del tuo account.');
  const list=el('div');
  const refresh=async()=>{
   try{
@@ -1104,8 +1138,8 @@ async function workMobileEditor(){
     const active=!d.revoked&&d.expires*1000>Date.now();
     const status=d.revoked?'Revocato':active?'Attivo fino al '+new Date(d.expires*1000).toLocaleString('it-IT'):'Scaduto';
     const row=el('div',{class:'rowtask'},[node('div','taskmain',d.label+' · '+status)]);
-    if(active)row.append(btn(d.can_create?'Disattiva creazione':'Consenti creazione',async()=>{
-     if(!d.can_create&&!confirm('Consentire a questo dispositivo di creare impegni professionali individuali?'))return;
+    if(active)row.append(btn(d.can_create?'Disattiva gestione':'Consenti gestione',async()=>{
+     if(!d.can_create&&!confirm('Consentire a questo dispositivo di creare impegni individuali e gestire le voci professionali consentite dal tuo account?'))return;
      try{await api(path+'/creation',{method:'POST',body:JSON.stringify({enabled:!d.can_create})});await refresh()}catch(e){msg(e.message,true)}
     },'small'),btn('Revoca',async()=>{
      if(!confirm('Revocare questo dispositivo professionale?'))return;

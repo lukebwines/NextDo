@@ -115,7 +115,17 @@ button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible,s
 .calendar-day-number:hover{background:var(--nd-hover)}.day.today .calendar-day-number{background:var(--blue);color:#06192d}
 .full-calendar .day .item{font-size:12px;white-space:normal;overflow-wrap:anywhere;text-align:left;background:var(--nd-soft);color:var(--ink);border:0;border-left:3px solid var(--amber);border-radius:5px;margin:4px 0;padding:6px;line-height:1.35;width:100%}
 .full-calendar .day .item.appointment{border-left-color:var(--blue)}.full-calendar .day .item.review{border-left-color:var(--purple)}.full-calendar .day .item.done{opacity:.65;text-decoration:line-through}
-.modal{background:var(--panel);border-color:var(--stroke);width:min(840px,100%);padding:24px}
+.modal{background:var(--panel);border-color:var(--stroke);width:min(840px,100%);padding:24px;max-height:calc(100dvh - 32px);overscroll-behavior:contain}
+.modal h2{line-height:1.25;overflow-wrap:anywhere}
+.modal .formgrid > *{min-width:0}
+.modal .formgrid .field{max-width:100%}
+@media(max-width:650px){
+ .modalback{padding:10px}
+ .modal{max-height:calc(100dvh - 20px)}
+ .modal .formgrid{grid-template-columns:minmax(0,1fr)}
+ .modal .formgrid input,.modal .formgrid select,.modal .formgrid textarea{font-size:16px}
+ .modal .actions .btn{min-height:44px}
+}
 .light .sidebar .name{color:var(--ink)}.light .sidebar .brand-sub{color:var(--muted)}
 .light .dashboard-page .card,.light .bento-list .dash-task-row{background:var(--panel);border-color:var(--stroke)}.light .bento-list .dash-task-row{border-left-color:var(--kind);background:var(--nd-soft)}
 .light .bento-metrics .metric .metric-icon{color:var(--accent)}

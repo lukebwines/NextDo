@@ -109,7 +109,20 @@ def main():
      dialog=dashboard_page.locator('.modal')
      assert dialog.get_by_role('heading',name='Nuovo appuntamento',exact=True).is_visible()
      assert dialog.locator('select[name="kind"]').input_value()=='appointment'
-     dashboard_page.locator('.modalback').click(position={'x':4,'y':4})
+     assert dialog.evaluate('(box) => box.contains(document.activeElement)')
+     dashboard_page.keyboard.press('Escape')
+     dialog.wait_for(state='detached')
+     assert create.get_by_role('button',name='Nuovo appuntamento').evaluate('(button) => document.activeElement===button')
+     dashboard_page.set_viewport_size({'width':360,'height':640})
+     for theme in ('classic','elegance'):
+      dashboard_page.evaluate("(theme)=>document.body.classList.toggle('elegance-dynamic',theme==='elegance')",theme)
+      create.get_by_role('button',name='Nuova scadenza / attività').click()
+      mobile_dialog=dashboard_page.get_by_role('dialog',name='Nuova scadenza / attività')
+      assert mobile_dialog.evaluate('(box)=>box.scrollWidth<=box.clientWidth && box.getBoundingClientRect().bottom<=innerHeight')
+      assert mobile_dialog.locator('input[name="title"]').evaluate("(field)=>getComputedStyle(field).fontSize==='16px'")
+      dashboard_page.keyboard.press('Escape')
+     dashboard_page.evaluate("document.body.classList.remove('elegance-dynamic')")
+     dashboard_page.set_viewport_size({'width':1365,'height':930})
      assert dashboard_page.locator('.dash-task-row',has_text='Dashboard appointment').count()==8
      assert dashboard_page.locator('.dash-task-row',has_text='Dashboard deadline review').count()==1
      assert dashboard_page.locator('.dash-task-row',has_text='Dashboard completed appointment').count()==0
