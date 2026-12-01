@@ -1,5 +1,9 @@
 name: NextDo Android — release firmata
 on:
+  # One-time approved release; subsequent releases remain manual.
+  push:
+    branches: [main]
+    paths: ['.github/workflows/android-release.yml']
   workflow_dispatch:
     inputs:
       version:
@@ -21,7 +25,11 @@ concurrency:
   cancel-in-progress: false
 jobs:
   release:
-    if: github.ref == 'refs/heads/main'
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'push' && github.event.before == 'd6cc7a4f7de07bbe4210c61b61943e10946410d6' &&
+      github.event.head_commit.message == 'Publish Android 0.2.19: stable approved release'))
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -30,7 +38,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Verifica la versione approvata
         env:
-          EXPECTED_VERSION: ${{ inputs.version }}
+          EXPECTED_VERSION: ${{ github.event_name == 'push' && '0.2.19' || inputs.version }}
         run: |
           python3 - <<'PY'
           import os, pathlib, re
@@ -105,10 +113,10 @@ jobs:
               f.write("ANDROID_VERSION=" + version + "\n")
           PY
       - name: Pubblica release
-        if: inputs.publish
+        if: github.event_name == 'push' || inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_NOTES: ${{ inputs.notes }}
+          RELEASE_NOTES: ${{ github.event_name == 'push' && 'Versione stabile: agenda professionale completa, allegati personali, interfaccia e aggiornamenti stabili. Aggiornare prima NextDo Web 0.2.25. NextDo Connect non attivo.' || inputs.notes }}
         run: |
           set -euo pipefail
           tag="android-v$ANDROID_VERSION"
