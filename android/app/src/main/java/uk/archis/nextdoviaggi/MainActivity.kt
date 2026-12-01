@@ -72,6 +72,9 @@ class MainActivity : ComponentActivity() {
     private var appearanceError by mutableStateOf("")
     private var privateAgenda by mutableStateOf<List<JSONObject>?>(null)
     private var privateSection by mutableStateOf("")
+    private var privateEditor by mutableStateOf<JSONObject?>(null)
+    private var showCreateMenu by mutableStateOf(false)
+    private var workCreateKind by mutableStateOf<String?>(null)
     private var privateProblem by mutableStateOf("")
     private var privateAlertsEnabled by mutableStateOf(false)
     private var openPersonalNotice by mutableStateOf(false)
@@ -103,8 +106,19 @@ class MainActivity : ComponentActivity() {
         task({
             val api=TravelApi(cfg.getString("url"))
             api.obj("/items"+if(id.isBlank())"" else "/"+segment(id),s,body)
-            api.obj("/items",s).arr("items")
-        }){privateAgenda=it;privateProblem="";PrivateAlerts.kick(this)}
+            try {
+                api.obj("/items",s).arr("items")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        }){
+            privateEditor=null
+            privateAgenda=it
+            privateProblem=if(it==null) "Impegno salvato. Aggiorna per ricaricare l’elenco." else ""
+            PrivateAlerts.kick(this)
+        }
     }
     private fun snoozePrivateItem(id:String,minutes:Int){
         val cfg=connection?:return
@@ -402,7 +416,7 @@ class MainActivity : ComponentActivity() {
         authenticating = false
         pending?.cancel()
         locked = true; busy = false; connection = null; session = ""; trips = emptyList();travelAuthState=TravelAuthState.PIN_REQUIRED
-        personalAppearance=null;appearanceError="";privateAgenda=null;privateSection="";privateProblem=""
+        personalAppearance=null;appearanceError="";privateAgenda=null;privateSection="";privateProblem="";privateEditor=null;showCreateMenu=false;workCreateKind=null
         workConnection=null;workAgenda=null;workDetail=null;workError="";workBusy=false
         editor = null; current = null; offlineMeta = null; offline = false; pendingExpenses=emptyList();queueProblem=""; closePdf(); error = ""
         section = "Home"; area=NextDoArea.HOME;workFilter="all";updateCaptureProtection()
@@ -773,6 +787,26 @@ class MainActivity : ComponentActivity() {
         val cfg=workConnection?:return
         workTask({WorkApi(cfg.getString("url")).agenda(cfg.getString("token"))}){workAgenda=it}
     }
+    private fun createWork(body:JSONObject){
+        val cfg=workConnection?:return
+        workTask({
+            val api=WorkApi(cfg.getString("url"))
+            val token=cfg.getString("token")
+            api.create(token,body)
+            try {
+                api.agenda(token)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        }){
+            workCreateKind=null
+            workAgenda=it
+            if(it==null)workError="Impegno salvato. Aggiorna per ricaricare l’agenda."
+            WorkAlerts.kick(this)
+        }
+    }
     private fun ackWork(id:Long,revision:String){
         val cfg=workConnection?:return
         workTask({
@@ -807,6 +841,7 @@ class MainActivity : ComponentActivity() {
     }
     private fun openArea(next:NextDoArea) {
         if(locked || busy) return
+        privateEditor=null;showCreateMenu=false;workCreateKind=null
         closePdf(); current=null; editor=null; offline=false; section="Home"; error=""
         area=next
         if(next!=NextDoArea.PERSONAL)privateSection=""
@@ -879,6 +914,12 @@ class MainActivity : ComponentActivity() {
         val t = current
         BackHandler(enabled=!locked&&(t!=null||area!=NextDoArea.HOME||pdf!=null)){backArea()}
         if(!locked && (area==NextDoArea.WORK||area==NextDoArea.HOME)) workDetail?.let { detail -> WorkDetailDialog(detail,workBusy,{d->navigate(detail,d)},{action->reviewWork(detail,action)}){workDetail=null} }
+        if(!locked && session.isNotBlank()) privateEditor?.let { item ->
+            PrivateItemEditor(item,personalAppearance,!busy,error,::savePrivateItem,::deletePrivateItem,::snoozePrivateItem){privateEditor=null;error=""}
+        }
+        if(!locked)workCreateKind?.let { kind ->
+            WorkCreateDialog(kind,workBusy,workError,::createWork){workCreateKind=null;workError=""}
+        }
         if(!locked && pdf != null) {
             PdfScreen()
             return
@@ -898,6 +939,46 @@ class MainActivity : ComponentActivity() {
                                 Text("Do", color=Teal, fontWeight=FontWeight.ExtraBold, fontSize=22.sp)
                             } else Text("NextDo", color=White, fontWeight=FontWeight.ExtraBold, fontSize=20.sp)
                             Text(if(locked) "ACCESSO PROTETTO" else area.subtitle, color=if(area==NextDoArea.WORK&&!locked) (if(eleganceStyle) Sand else Color(0xFF83B6FF)) else Teal, fontSize=10.sp, fontWeight=FontWeight.Bold)
+                        }
+                        if(!locked && area in listOf(NextDoArea.HOME,NextDoArea.PERSONAL,NextDoArea.WORK)) {
+                            Box {
+                                IconButton(onClick={showCreateMenu=true},enabled=!busy) {
+                                    Icon(Icons.Default.Add,"Nuovo impegno",tint=Teal)
+                                }
+                                DropdownMenu(expanded=showCreateMenu,onDismissRequest={showCreateMenu=false}) {
+                                  if(area!=NextDoArea.WORK){
+                                    if(session.isBlank()) {
+                                        DropdownMenuItem(text={Text("Autorizza l’Area personale")},onClick={openArea(NextDoArea.TRIPS)})
+                                    } else {
+                                        for((kind,label) in listOf("deadline" to "Nuova scadenza personale", "appointment" to "Nuovo appuntamento personale", "task" to "Nuova attività o promemoria")) {
+                                            DropdownMenuItem(text={Text(label)},onClick={
+                                                if(area==NextDoArea.HOME)openArea(NextDoArea.PERSONAL)
+                                                showCreateMenu=false
+                                                error=""
+                                                privateEditor=JSONObject().put("kind",kind)
+                                            })
+                                        }
+                                    }
+                                  }
+                                  if(area!=NextDoArea.PERSONAL){
+                                    if(workAgenda?.canCreate==true){
+                                        for((kind,label) in listOf("task" to "Nuova scadenza / attività di lavoro", "appointment" to "Nuovo appuntamento di lavoro")){
+                                            DropdownMenuItem(text={Text(label)},onClick={
+                                                if(area==NextDoArea.HOME)openArea(NextDoArea.WORK)
+                                                showCreateMenu=false
+                                                workError=""
+                                                workCreateKind=kind
+                                            })
+                                        }
+                                    }else if(area==NextDoArea.WORK){
+                                        DropdownMenuItem(text={Text("Abilita la creazione in NextDo Web")},onClick={
+                                            showCreateMenu=false
+                                            workConnection?.str("url")?.takeIf{it.isNotBlank()}?.let{launchExternal(it)}
+                                        },enabled=workConnection!=null)
+                                    }
+                                  }
+                                }
+                            }
                         }
                         if (!locked && (t!=null || area!=NextDoArea.HOME)) IconButton(onClick={backArea()},enabled=!busy) { Icon(Icons.Default.ArrowBack,"Indietro") }
                         if (!locked) IconButton(onClick={lockLocal()}) { Icon(Icons.Default.Lock,"Blocca") }
@@ -960,7 +1041,9 @@ class MainActivity : ComponentActivity() {
                             appearancePhoto!=null&&connection?.let{timelineOwner(it)==appearancePhotoOwner}==true,
                             {savePersonalAppearance(it)},{chooseAppearancePhoto()},{uploadAppearancePhoto()},
                             privateAgenda,{privateSection=it},privateAlertsEnabled,{togglePrivateAlerts()}, {connection?.str("url")?.takeIf{it.isNotBlank()}?.let{launchExternal(it)}}){openArea(NextDoArea.TRIPS)}
-                        else PrivateAgendaScreen(privateSection,privateAgenda,personalAppearance,session.isNotBlank()&&!busy,privateProblem,{privateSection=""},{refreshPrivateAgenda()},{id,body->savePrivateItem(id,body)},{id->deletePrivateItem(id)},{id,minutes->snoozePrivateItem(id,minutes)})
+                        else PrivateAgendaScreen(privateSection,privateAgenda,personalAppearance,session.isNotBlank()&&!busy,privateProblem,{privateSection=""},{refreshPrivateAgenda()},
+                            {item->error="";privateEditor=item},
+                            {item->savePrivateItem(item.str("id"),JSONObject().put("status","done").put("expected_due",item.opt("due_at")?:JSONObject.NULL))})
                     }
                     area==NextDoArea.SETTINGS -> SettingsLanding()
                     else -> NextDoDashboard(!busy,session.isNotBlank(),offlineMeta!=null,workAgenda,workConnection!=null,workBusy,workError,{filter->openArea(NextDoArea.WORK);workFilter=filter},{id->loadWorkDetail(id)},{refreshWork()}){openArea(it)}

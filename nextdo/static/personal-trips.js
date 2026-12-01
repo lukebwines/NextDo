@@ -89,7 +89,7 @@ const NextDoPersonal=(()=>{
    hubCard('Viaggi','Itinerari, prenotazioni, PDF, guide e Diario di bordo','plane',openTrips)
   ]);
   const lockAction=el('div',{class:'personal-hub-toolbar'},[btn('Blocca',async()=>{await lock();render(main)},'small')]);
-  const hero=el('section',{class:'personal-hero'},[node('div','personal-hero-kicker','IL TUO SPAZIO'),node('h2','','Area personale'),node('p','','Organizza il tuo tempo, i tuoi impegni e i tuoi viaggi.')]);
+  const hero=el('section',{class:'personal-hero'},[node('h2','','Area personale')]);
   const panel=el('section',{class:'personal-appearance-settings'});
   const theme=select('personal-theme',[['dark','Scuro'],['light','Chiaro']],appearance.theme);
   const palette=select('personal-palette',[['ocean','Oceano'],['forest','Bosco'],['sunset','Tramonto'],['lavender','Lavanda']],appearance.palette);
@@ -145,7 +145,8 @@ const NextDoPersonal=(()=>{
   const securitySettings=el('details',{class:'personal-appearance-details'},[node('summary','','Sicurezza e accesso'),securityPanel]);
   const agenda=el('section',{class:'personal-agenda'});
   function editItem(kind,item={}){
-   const {box,back}=modal(item.id?'Modifica impegno':'Nuovo impegno');back.setAttribute('data-personal-modal','');
+   const createLabels={task:'Nuova attività o promemoria',deadline:'Nuova scadenza personale',appointment:'Nuovo appuntamento personale'};
+   const {box,back}=modal(item.id?'Modifica impegno':createLabels[kind]);back.setAttribute('data-personal-modal','');
    const title=input('title','Titolo',item.title||''),desc=el('textarea',{class:'field',rows:'5',value:item.description||''});
    const day=input('date','',String(item.due_at||'').slice(0,10),'date'),clock=input('time','',String(item.due_at||'').slice(11,16),'time');
    const type=select('kind',kinds.map(([k,l])=>[k,l]),item.kind||kind);
@@ -158,7 +159,8 @@ const NextDoPersonal=(()=>{
     await api(path+'/items'+(item.id?'/'+item.id:''),{method:'POST',body:JSON.stringify({title:title.value,description:desc.value,kind:type.value,due_at:due,status:status.value,priority:priority.value,recurrence:type.value==='task'&&due?repeat.value:'none',expected_due:item.due_at??null})});
     back.remove();if(token===generation){section=type.value;render(main)}
    }catch(e){if(token===generation)report(e)}finally{busy=false}},'primary');
-   box.append(field('Titolo',title),field('Tipo',type),field('Data',day),field('Ora (facoltativa)',clock),field('Ripetizione (solo attività con data)',repeat),field('Stato',status),field('Priorità',priority),field('Descrizione / email originale',desc),toolbar(commit,btn('Annulla',()=>back.remove(),'small')));
+   const advanced=el('details',{class:'personal-appearance-details',...(item.id?{open:''}:{})},[node('summary','','Impostazioni avanzate'),field('Tipo',type),field('Ripetizione (solo attività con data)',repeat),field('Stato',status),field('Priorità',priority),field('Descrizione / email originale',desc)]);
+   box.append(field('Titolo',title),field('Data',day),field('Ora (facoltativa)',clock),advanced,toolbar(commit,btn('Annulla',()=>back.remove(),'small')));
    if(item.id&&item.kind==='task'&&item.status!=='done'){
     const postpone=async minutes=>{if(busy||token!==generation)return;busy=true;try{await api(path+'/items/'+item.id+'/snooze',{method:'POST',body:JSON.stringify({minutes})});back.remove();if(token===generation)render(main)}catch(e){report(e)}finally{busy=false}};
     box.append(card('Rinvia promemoria',paragraph(item.snoozed_until?'Rinviato fino al '+fmt(item.snoozed_until):'Non cambia la data originaria.'),toolbar(...[[10,'10 min'],[30,'30 min'],[60,'1 ora'],[1440,'24 ore'],[0,'Annulla rinvio']].map(([n,l])=>btn(l,()=>postpone(n),'small')))));
@@ -219,15 +221,23 @@ const NextDoPersonal=(()=>{
    }
    shell.append(hero,agenda);
   }else{
-   shell.append(hero,settings,securitySettings,grid,toolbar(btn('Sposta / riclassifica impegni',transfers,'small'),btn('Backup protetto',protectedBackup,'small')));
+   const today=localDay(new Date());
+   const activeTrips=list.filter(t=>t.start&&t.end&&t.start<=today&&t.end>=today);
+   const actions=toolbar(
+    btn('Nuova scadenza personale',()=>editItem('deadline'),'primary'),
+    btn('Nuovo appuntamento personale',()=>editItem('appointment')),
+    btn('Nuova attività o promemoria',()=>editItem('task')),
+    ...(activeTrips.length===1?[btn('Apri viaggio in corso',()=>load(activeTrips[0].id))]:[])
+   );
+   shell.append(actions,hero,grid);
    if(items){
     shell.append(personalCalendar());
-    const today=localDay(new Date());
     const alerts=items.filter(x=>x.status!=='done'&&(x.status==='review'||x.priority==='urgent'||(x.due_at&&x.due_at.slice(0,10)<=today)));
     if(alerts.length)shell.append(el('section',{class:'personal-agenda'},[node('h2','','Promemoria'),paragraph(alerts.length+' impegni da verificare, urgenti o in scadenza'),...alerts.slice(0,5).map(x=>el('button',{class:'personal-item-row',type:'button',onclick:()=>editItem(x.kind,x)},[node('strong','',x.title),ico('chevron')]))]));
     const upcoming=items.filter(x=>x.status!=='done'&&(x.status==='review'||x.due_at)).slice(0,5);
     if(upcoming.length){agenda.append(node('h2','','I tuoi impegni'),...upcoming.map(x=>el('button',{class:'personal-item-row',type:'button',onclick:()=>editItem(x.kind,x)},[el('div',{},[node('strong','',x.title),node('p','sub',(x.due_at?fmt(x.due_at):'Senza data')+(x.status==='review'?' · Da verificare':''))]),ico('chevron')])));shell.append(agenda)}
    }
+   shell.append(settings,securitySettings,toolbar(btn('Sposta / riclassifica impegni',transfers,'small'),btn('Backup protetto',protectedBackup,'small')));
   }
   paint();root.replaceChildren(lockAction,shell);
  }

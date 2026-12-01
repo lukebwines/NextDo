@@ -103,6 +103,13 @@ def main():
      dashboard_page.locator('input[name="password"]').fill('synthetic admin password 123')
      dashboard_page.get_by_role('button',name='Accedi').click()
      dashboard_page.locator('.dash-task-row',has_text='Dashboard appointment 7').wait_for()
+     create=dashboard_page.get_by_role('group',name='Crea in area professionale')
+     assert create.bounding_box()['y']<dashboard_page.locator('.bento-grid').bounding_box()['y']
+     create.get_by_role('button',name='Nuovo appuntamento').click()
+     dialog=dashboard_page.locator('.modal')
+     assert dialog.get_by_role('heading',name='Nuovo appuntamento',exact=True).is_visible()
+     assert dialog.locator('select[name="kind"]').input_value()=='appointment'
+     dashboard_page.locator('.modalback').click(position={'x':4,'y':4})
      assert dashboard_page.locator('.dash-task-row',has_text='Dashboard appointment').count()==8
      assert dashboard_page.locator('.dash-task-row',has_text='Dashboard deadline review').count()==1
      assert dashboard_page.locator('.dash-task-row',has_text='Dashboard completed appointment').count()==0
@@ -200,6 +207,12 @@ def main():
      weather_page.get_by_role('button',name='Area personale',exact=True).click()
      weather_page.locator('input[name="pin"]').fill('123456')
      weather_page.get_by_role('button',name='Sblocca',exact=True).click()
+     weather_page.get_by_role('button',name='Nuova scadenza personale',exact=True).click()
+     personal_dialog=weather_page.locator('[data-personal-modal] .modal')
+     assert personal_dialog.get_by_role('heading',name='Nuova scadenza personale').is_visible()
+     assert personal_dialog.locator('select[name="kind"]').input_value()=='deadline'
+     assert not personal_dialog.locator('details').evaluate('(element) => element.open')
+     personal_dialog.get_by_role('button',name='Annulla',exact=True).click()
      weather_page.get_by_role('button',name='Apri Viaggi',exact=True).click()
      weather_page.get_by_role('button',name='Apri viaggio Synthetic weather compact',exact=True).click()
      card=weather_page.locator('.weather-widget')

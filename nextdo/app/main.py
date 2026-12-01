@@ -394,7 +394,9 @@ def tasks(req:Request,course_id:Optional[int]=None,group_id:Optional[int]=None,s
 @app.post('/api/tasks')
 def task_create(b:TaskIn,req:Request):
  u=user(req);csrf(req)
- with conn() as c:
+ with conn() as c:return create_task(c,u,b)
+
+def create_task(c,u,b):
   validate_task(c,u,b)
   if b.completion_mode=='per_course' and b.status=='done' and b.scope in ('cds','common','project'):
    err(400,'Completare i singoli CdS prima di chiudere la scadenza')
@@ -408,7 +410,7 @@ def task_create(b:TaskIn,req:Request):
     if p and p['scope']=='common':ids=[r[0] for r in c.execute('SELECT id FROM courses WHERE active=1')]
   else:ids=[r[0] for r in c.execute('SELECT id FROM courses WHERE active=1')] if b.scope=='common' and b.completion_mode=='per_course' else b.course_ids
   put_task_courses(c,tid,ids);put_reminders(c,tid,b.reminders);record(c,u['id'],'create','task',tid)
- return {'id':tid}
+  return {'id':tid}
 
 @app.post('/api/tasks/{tid}/promote-to-project')
 def promote_task_to_project(tid:int,req:Request):
@@ -746,7 +748,8 @@ calendar_import.register_routes(app,conn=conn,user=user,csrf=csrf,record=record)
 from . import personal_trips
 personal_trips.register_routes(app,user=user,csrf=csrf,conn=conn,data_path=DATA,ph=PH)
 from . import work_mobile
-work_mobile.register(app,conn=conn,user=user,csrf=csrf,accessible=accessible,tz=TZ,record=record,data_path=DATA,iso=iso)
+work_mobile.register(app,conn=conn,user=user,csrf=csrf,accessible=accessible,tz=TZ,record=record,data_path=DATA,iso=iso,
+ create_task=lambda c,u,fields:create_task(c,u,TaskIn(**fields)))
 from . import email_intake
 email_intake.register_routes(app,user=user,csrf=csrf,data_path=DATA)
 from . import gmail_auto

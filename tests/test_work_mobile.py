@@ -204,3 +204,43 @@ def test_mobile_project_progress_respects_access(tmp_path):
  rows=c.get("/api/mobile/v1/work/agenda",headers=reader).json()["projects"]
  assert rows==[{"id":shared,"title":"Visible project","total":2,"done":1}]
  c.close()
+
+
+def test_work_creation_requires_device_grant_and_is_idempotent(tmp_path):
+ c,h=init(tmp_path)
+ pairing='/api/work-mobile'
+ mobile='/api/mobile/v1/work'
+ create_user(c,h,'creator')
+ sign_in(c,h,'creator')
+ code=c.post(pairing+'/pair',headers=h).json()['code']
+ device={'Authorization':'Bearer '+c.post(mobile+'/pair',json={'code':code}).json()['device_token']}
+ device_id=c.get(pairing+'/devices').json()[0]['id']
+ permission=pairing+'/devices/'+device_id+'/creation'
+ body={'request_id':'a'*32,'title':'Scadenza sintetica','kind':'task','due_at':'2030-05-04','reminders':[60]}
+ assert c.get(mobile+'/agenda',headers=device).json()['can_create'] is False
+ assert c.post(mobile+'/agenda',headers=device,json=body).status_code==403
+ sign_in(c,h,'admin')
+ assert c.post(permission,headers=h,json={'enabled':True}).status_code==404
+ sign_in(c,h,'creator')
+ assert c.post(permission,headers=h,json={'enabled':True}).status_code==200
+ assert c.get(mobile+'/agenda',headers=device).json()['can_create'] is True
+ alerts={'Authorization':'Bearer '+c.post(mobile+'/alerts/enable',headers=device).json()['alert_token']}
+ assert c.post(mobile+'/agenda',headers=alerts,json=body).status_code==401
+ assert c.post(mobile+'/agenda',headers=device,json={**body,'scope':'common'}).status_code==422
+ first=c.post(mobile+'/agenda',headers=device,json=body)
+ assert first.status_code==200,first.text
+ task_id=first.json()['id']
+ assert c.post(mobile+'/agenda',headers=device,json=body).json()==first.json()
+ assert c.post(mobile+'/agenda',headers=device,json={**body,'title':'Titolo diverso'}).status_code==409
+ tasks=c.get('/api/tasks').json()
+ assert [(task['id'],task['title'],task['reminders'],task['scope']) for task in tasks]==[(task_id,body['title'],[60],'personal')]
+ updated={**body,'title':'Scadenza spostata dal Web','due_at':'2030-05-05','scope':'personal'}
+ assert c.put('/api/tasks/'+str(task_id),headers=h,json=updated).status_code==200
+ assert c.get(mobile+'/agenda/'+str(task_id),headers=device).json()['due_at']=='2030-05-05'
+ appointment={**body,'request_id':'b'*32,'title':'Appuntamento sintetico','kind':'appointment'}
+ assert c.post(mobile+'/agenda',headers=device,json={**appointment,'due_at':None}).status_code==400
+ assert c.post(mobile+'/agenda',headers=device,json=appointment).status_code==200
+ assert c.post(permission,headers=h,json={'enabled':False}).status_code==200
+ assert c.post(mobile+'/agenda',headers=device,json=body).status_code==403
+ assert c.get(mobile+'/agenda',headers=device).status_code==200
+ c.close()
