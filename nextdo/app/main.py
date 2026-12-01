@@ -391,6 +391,17 @@ def tasks(req:Request,course_id:Optional[int]=None,group_id:Optional[int]=None,s
   sql+=' ORDER BY CASE WHEN t.status="done" THEN 1 ELSE 0 END,t.due_at IS NULL,t.due_at,t.id DESC'
   visible=(t for t in c.execute(sql,params) if accessible(c,u,t))
   return [taskdetail(c,t,u) for _,t in zip(range(500),visible)]
+@app.get('/api/tasks/page')
+def task_page(req:Request,after:int=0):
+ u=user(req)
+ if after<0:err(400,'Cursore non valido')
+ with conn() as c:
+  rows=[]
+  for t in c.execute('SELECT * FROM tasks WHERE id>? ORDER BY id',(after,)):
+   if accessible(c,u,t):rows.append(t)
+   if len(rows)>200:break
+  return {'items':[taskdetail(c,t,u) for t in rows[:200]],'next_after':rows[199]['id'] if len(rows)>200 else None}
+
 @app.get('/api/search/work')
 def work_search(req:Request,q:str='',after:int=0):
  u=user(req)

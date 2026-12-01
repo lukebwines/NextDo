@@ -88,8 +88,8 @@ function agendaMatch(t,preset){
 function agendaOrder(a,b){return (dueDay(a)||'9999').localeCompare(dueDay(b)||'9999')||(a.due_at||'').localeCompare(b.due_at||'')||a.id-b.id}
 function agendaOpen(preset='all',day=''){
  const fromCalendar=S.view==='calendar'&&!!day;
- S.searchTerm='';changeView('agenda',preset,'',null,day);
  S.agendaFromCalendar=fromCalendar;
+ S.searchTerm='';changeView('agenda',preset,'',null,day);
 }
 function openCalendarDay(day,showDay=true){
  S.calendarState={...(S.calendarState||calendarState(day)),day,view:showDay?'day':'month',kind:'all',status:'open',course:''};
@@ -105,8 +105,19 @@ function dtLocal(raw){if(!raw)return '';if(/^\d{4}-\d{2}-\d{2}$/.test(raw))retur
 function applyReminderLink(){if(new URLSearchParams(location.search).get('nextdo')==='reminders')S.view='personal'}
 async function init(){document.body.classList.toggle('light',S.light);applyEleganceTheme();const csrf=await api('/csrf');S.csrf=csrf.csrf;const setup=await api('/setup');if(setup.needs_setup)return loginView(true);try{S.me=await api('/me');if(new URLSearchParams(location.search).get('gmail')==='connected'){S.view='settings';S.settingsTab='incoming'}applyReminderLink();await refresh();render()}catch{loginView(false)}}
 function loginView(setup){const box=el('form',{class:'authbox'});box.append(el('div',{class:'logo'},[brand(),node('span','name','NextDo')]),node('h1','',setup?'Prima configurazione':'Accedi'),node('p','sub',setup?'Crea il primo account amministratore. La password deve avere almeno 12 caratteri.':'Usa le credenziali personali NextDo.'));const u=input('username','Nome utente');const p=input('password','Password','','password');box.append(field('Nome utente',u));if(setup)box.append(field('Nome visualizzato',input('display_name','Nome visualizzato')));box.append(field('Password',p));if(setup)box.append(field('Codice installazione (visibile nei log NextDo)',input('setup_token','Codice locale di prima attivazione')));const submit=el('button',{class:'btn primary',type:'submit',style:'width:100%;margin-top:20px',text:setup?'Crea amministratore':'Accedi'});box.append(submit);box.addEventListener('submit',async e=>{e.preventDefault();try{const data=Object.fromEntries(new FormData(box));if(setup){await api('/setup',{method:'POST',body:JSON.stringify(data)});msg('Amministratore creato: effettua l’accesso');loginView(false)}else{await api('/login',{method:'POST',body:JSON.stringify({...data,display_name:''})});S.me=await api('/me');applyReminderLink();await refresh();render()}}catch(e){msg(e.message,true)}});$('app').replaceChildren(box)}
+async function allVisibleTasks(){
+ const rows=[];let after=0;
+ for(;;){
+  const page=await api('/tasks/page?after='+after);
+  rows.push(...page.items);
+  if(page.next_after==null)break;
+  if(!Number.isSafeInteger(page.next_after)||page.next_after<=after)throw Error('Paginazione attività non valida');
+  after=page.next_after;
+ }
+ return rows.sort((a,b)=>Number(a.status==='done')-Number(b.status==='done')||Number(!a.due_at)-Number(!b.due_at)||String(a.due_at||'').localeCompare(String(b.due_at||''))||b.id-a.id);
+}
 async function refresh(){
- const out=await Promise.all([api('/tasks'),api('/courses'),api('/groups'),api('/users'),api('/projects'),api('/my-courses')]);
+ const out=await Promise.all([allVisibleTasks(),api('/courses'),api('/groups'),api('/users'),api('/projects'),api('/my-courses')]);
  [S.tasks,S.courses,S.groups,S.users,S.projects,S.myCourseIds]=out;
  S.courseAssignees=await api('/course-assignee-defaults');
  [S.collaborators,S.courseCollaborators,S.archiveSummary]=await Promise.all([api('/collaborators'),api('/course-collaborators'),api('/archive/summary')]);
@@ -280,7 +291,8 @@ function quickReschedule(item,initialDay,personal,save,onSaved,onError){
  form.addEventListener('submit',async e=>{
   e.preventDefault();if(saving||!back.isConnected||!day.value)return;
   let due=day.value;
-  if(clock.value){const raw=day.value+'T'+clock.value+':00';due=personal?raw:new Date(raw).toISOString()}
+  if(clock.value){const raw=day.value+'T'+clock.value+':00';const dt=new Date(raw);if(!personal&&isNaN(dt)){msg('Data o ora non valida',true);return}due=personal?raw:dt.toISOString()}
+  if(day.value===old.slice(0,10)&&clock.value===old.slice(11,16)&&original)due=original;
   saving=true;submit.disabled=true;cancel.disabled=true;back.setAttribute('data-nextdo-saving','');
   try{await save(due);back.remove();await onSaved();msg('Impegno riprogrammato')}
   catch(e){if(onError)onError(e);else msg(e.message,true)}

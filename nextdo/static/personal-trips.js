@@ -1053,7 +1053,7 @@ const NextDoPersonal=(()=>{
   const results=el('div',{class:'search-results','aria-live':'polite'},[paragraph('Caricamento…')]);
   box.append(paragraph(alerts?'Impegni urgenti, da verificare o in scadenza nei prossimi 7 giorni. Non è lo storico delle notifiche push.':'Titolo e descrizione, anche degli impegni completati.'),results,btn('Chiudi',()=>back.remove(),'small'));
   try{
-   const data=await api(path+'/items');if(token!==generation||!back.isConnected)return;
+   const data=await api(path+'/items');if(token!==generation||!back.isConnected||!unlocked)return;
    const q=normalizedSearch(query);
    const matches=data.items.filter(x=>alerts?x.status!=='done'&&(x.status==='review'||x.priority==='urgent'||(x.due_at&&x.due_at.slice(0,10)<=dayOffset(6))):normalizedSearch(x.title+' '+x.description).includes(q));
    results.replaceChildren(paragraph(matches.length+' risultati'));

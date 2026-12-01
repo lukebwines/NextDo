@@ -194,6 +194,15 @@ def main():
      cal.get_by_role('button',name='Apri agenda del giorno').click()
      dashboard_page.get_by_role('button',name='← Torna al calendario').click()
      assert cal.get_by_label('Vai alla data').input_value()==date.today().isoformat()
+     cal.get_by_role('button',name='Nuova nota',exact=True).click()
+     dirty=dashboard_page.get_by_role('dialog',name='Nuova nota')
+     dirty.get_by_label('Titolo *').fill('Unsaved synthetic')
+     dashboard_page.once('dialog',lambda dialog:dialog.dismiss())
+     dirty.get_by_role('button',name='Annulla',exact=True).click()
+     assert dirty.is_visible()
+     dashboard_page.once('dialog',lambda dialog:dialog.accept())
+     dirty.get_by_role('button',name='Annulla',exact=True).click()
+     dirty.wait_for(state='detached')
      dashboard_page.get_by_label('Cerca impegni professionali').fill('Dashboard private note')
      dashboard_page.get_by_label('Cerca impegni professionali').press('Enter')
      search_dialog=dashboard_page.get_by_role('dialog',name='Ricerca · Area Professionale')
@@ -419,6 +428,15 @@ def main():
      page.get_by_role('button',name='Attivi',exact=True).click()
      page.locator('.project-list-row',has_text='Synthetic team project').click()
      assert page.locator('.kanban-board').count()==1
+     page.get_by_role('button',name='Crea impegno',exact=True).click()
+     chooser=page.get_by_role('dialog',name='Crea impegno · Area Professionale')
+     assert chooser.get_by_text('Progetto: Synthetic team project').is_visible()
+     chooser.get_by_role('button',name='Nuova scadenza / attività',exact=True).click()
+     context_dialog=page.get_by_role('dialog',name='Nuova scadenza / attività')
+     assert context_dialog.locator('select[name="scope"]').input_value()=='project'
+     assert context_dialog.locator('select[name="project_id"]').input_value()==str(pid)
+     page.keyboard.press('Escape')
+     context_dialog.wait_for(state='detached')
      page.get_by_role('button',name='Torna ai progetti').click()
      assert page.locator('.project-list-row').count()==2
      assert page.locator('.kanban-board').count()==0

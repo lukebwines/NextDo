@@ -9,6 +9,7 @@ Baseline: Web 0.2.26, Android 0.2.19, commit 7a9a47b0b9738251c555706fdc80d95ced0
 - Avvisi operativi dalla campanella (non uno storico push), accesso separato alle impostazioni.
 - Conservazione della data senza ora, conferma di annullamento per i moduli principali e blocco chiusura durante il salvataggio professionale.
 - Filtri archivio mantenuti durante refresh, accesso al prossimo viaggio.
+- Paginazione Web completa, senza il limite silenzioso di 500 voci; test sintetico con 511 voci e controllo visibilità.
 - Test API e percorsi Chromium; esiti da verificare prima di qualsiasi rilascio.
 
 ## Audit residuo e criteri di accettazione
@@ -16,7 +17,7 @@ Baseline: Web 0.2.26, Android 0.2.19, commit 7a9a47b0b9738251c555706fdc80d95ced0
 |---|---|---|
 | Navigazione | ritorno coerente da tutte le sottosezioni; preservare ricerca e filtri | Parziale |
 | Agenda | stato, tipologia e periodo coerenti; nessuna voce persa; azioni rapide | Parziale |
-| Dashboard | conteggi corrispondenti alle liste anche oltre 500 voci | Da completare |
+| Dashboard | conteggi corrispondenti alle liste anche oltre 500 voci | Paginazione implementata; prestazioni da misurare |
 | Email | verifica, completamento e riclassificazione con fonte e allegati conservati | Da collaudare |
 | Progetti e CdS | contesto e permessi coerenti in ogni ingresso; operazioni massive | Da completare |
 | Moduli | protezione bozze, validazione, riscontro di errori e retry, tutti i moduli | Parziale |
