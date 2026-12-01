@@ -344,6 +344,9 @@ def test_quick_reschedule_keeps_fields_and_checks_revision(tmp_path):
  path=m+"/agenda/"+str(tid)
  detail=c.get(path,headers=headers).json()
  body={"revision":detail["revision"],"due_at":"2030-05-05"}
+ assert c.post(path+"/reschedule",headers=headers,json=body).status_code==403
+ device_id=c.get(p+"/devices").json()[0]["id"]
+ assert c.post(p+"/devices/"+device_id+"/creation",headers=h,json={"enabled":True}).status_code==200
  assert c.post(path+"/reschedule",headers=headers,json={**body,"due_at":"2030-02-31"}).status_code==400
  assert c.post(path+"/reschedule",headers=headers,json=body).status_code==200
  assert c.post(path+"/reschedule",headers=headers,json=body).status_code==409
