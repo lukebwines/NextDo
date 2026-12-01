@@ -12,6 +12,19 @@ La documentazione OpenAI include Plus per Sites e descrive la creazione di un pl
 
 ## Collegamento a NextDo
 
-Il Raspberry è la fonte dei dati. Il candidato d'integrazione prevede un endpoint HTTPS del Raspberry dietro il gateway esistente con credenziale server revocabile, identificativo proprietario, solo lettura personale iniziale, log di azione e risposta minima. Sites deve verificare l'identità autenticata e custodire la credenziale in configurazione server. Budget e spese devono mantenere la valuta per voce. Per i documenti bastano identificativo, titolo e tipo. La fase di scrittura richiede un'autorizzazione distinta, revisione o identificativo dell'operazione e verifica del risultato sul Raspberry prima della conferma in chat. L'accesso professionale richiede una valutazione separata sulla riservatezza.
+Il ramo di sviluppo espone gli otto strumenti tramite `GET /api/connect/v1/…`. L’account autorizza la lettura da **Area personale → Sicurezza e accesso → Accessi NextDo Connect**. Ogni credenziale è legata all’account e a una singola area, scade dopo 30 giorni e si può revocare dal Web. La lettura professionale riusa i permessi delle singole voci. I documenti restituiscono metadati, le spese restituiscono totali distinti per stato e valuta e l’audit registra gli strumenti usati senza salvare i termini di ricerca.
+
+Il Worker inoltra le richieste al server attraverso HTTPS. Per una verifica isolata, configurare le seguenti variabili server nel Site privato dopo aver verificato l’identità del proprietario e l’accesso dall’hosting allo staging.
+
+| Variabile | Valore |
+| --- | --- |
+| `CONNECT_UPSTREAM_ORIGIN` | Origine HTTPS dell’istanza NextDo di collaudo |
+| `CONNECT_OWNER_ID` | ID utente autenticato fornito dal Site, verificato con l’account proprietario |
+| `CONNECT_PERSONAL_READ` | Credenziale personale emessa dal server, come segreto di runtime |
+| `CONNECT_PROFESSIONAL_READ` | Credenziale professionale distinta, come segreto di runtime dopo autorizzazione |
+
+Il Worker usa i dati di esempio quando tutte le variabili sono assenti. Quando rileva una configurazione, verifica l’identità autenticata, richiede la credenziale dell’area selezionata e segnala eventuali errori di collegamento. Il dato professionale si abilita dopo la verifica della riservatezza. La versione privata già salvata su Sites contiene ancora i dati sintetici. Il codice con il collegamento è nel repository e richiede un collaudo end-to-end con il Raspberry prima del rilascio.
+
+Per le operazioni di scrittura servono una credenziale distinta, la conferma esplicita, il controllo della revisione o della deduplicazione e la verifica del risultato sul Raspberry prima della risposta in chat.
 
 Un futuro NextDo AI può riusare i servizi server per dati e operazioni. L'assistente nell'app richiede un motore invocato dal server, per esempio OpenAI API con fatturazione separata da Plus oppure un modello locale. Per la voce servono acquisizione esplicita e trascrizione. Un limite di spesa e la separazione fra aree vanno configurati prima di abilitare l'uso reale.

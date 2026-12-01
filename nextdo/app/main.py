@@ -758,7 +758,7 @@ sharepoint_export.register_routes(app,conn=conn,user=user)
 from . import calendar_import
 calendar_import.register_routes(app,conn=conn,user=user,csrf=csrf,record=record)
 from . import personal_trips
-personal_trips.register_routes(app,user=user,csrf=csrf,conn=conn,data_path=DATA,ph=PH)
+personal_trips.register_routes(app,user=user,csrf=csrf,conn=conn,data_path=DATA,ph=PH,record=record,tz=TZ)
 from . import work_mobile
 work_mobile.register(app,conn=conn,user=user,csrf=csrf,accessible=accessible,tz=TZ,record=record,data_path=DATA,iso=iso,
  create_task=lambda c,u,fields:create_task(c,u,TaskIn(**fields)),

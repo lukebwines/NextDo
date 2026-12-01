@@ -142,6 +142,30 @@ const NextDoPersonal=(()=>{
    async function configure(action){if(busy||token!==generation||!confirm(action==='generate'?'Generare una nuova credenziale? La precedente verrà revocata.':'Disattivare la campanella?'))return;busy=true;try{const x=await api(path+'/ha-indicator/settings',{method:'POST',body:JSON.stringify({action})});if(!back.isConnected)return;state.textContent=x.enabled?'Indicatore attivo':'Indicatore disattivato';credential.value=x.credential?'Bearer '+x.credential:'';credential.hidden=!x.credential;if(x.credential)credential.select()}catch(e){report(e)}finally{busy=false}}
    box.append(toolbar(btn('Genera credenziale',()=>configure('generate'),'primary'),btn('Disattiva',()=>configure('revoke'),'small')),paragraph('Conserva la credenziale in secrets.yaml di Home Assistant; non inserirla nella card.'));
   },'small'));
+  securityPanel.append(btn('Accessi NextDo Connect',async()=>{
+   const {box,back}=modal('Accessi NextDo Connect');back.setAttribute('data-personal-modal','');
+   box.append(paragraph('Le credenziali autorizzano la sola lettura per l’area scelta e scadono dopo 30 giorni. Copiale solo nella configurazione protetta del Site privato.'));
+   for(const [area,label] of [['personal','Area Personale'],['professional','Area Professionale']]){
+    const state=paragraph('Caricamento…');
+    const credential=el('input',{class:'field',readonly:true,autocomplete:'off',hidden:true,'aria-label':'Credenziale '+label});
+    const url=path+'/connect/access/'+area;
+    async function configure(action){
+     if(busy||token!==generation)return;
+     const question=action==='grant'?'Generare una credenziale di lettura per '+label+'?':'Revocare la credenziale per '+label+'?';
+     if(!confirm(question))return;
+     busy=true;
+     try{
+      const x=await api(url+'?action='+action,{method:'POST'});
+      if(!back.isConnected)return;
+      state.textContent=x.enabled?'Accesso attivo':'Accesso disattivato';
+      credential.value=x.token||'';credential.hidden=!x.token;
+      if(x.token)credential.select();
+     }catch(e){if(back.isConnected)report(e)}finally{busy=false}
+    }
+    box.append(card(label,state,credential,toolbar(btn('Genera credenziale',()=>configure('grant'),'small'),btn('Revoca',()=>configure('revoke'),'small'))));
+    try{const x=await api(url);if(back.isConnected)state.textContent=x.enabled?'Accesso attivo':'Accesso disattivato'}catch(e){if(back.isConnected)report(e)}
+   }
+  },'small'));
   const securitySettings=el('details',{class:'personal-appearance-details'},[node('summary','','Sicurezza e accesso'),securityPanel]);
   const agenda=el('section',{class:'personal-agenda'});
   function editItem(kind,item={}){

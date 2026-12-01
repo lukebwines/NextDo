@@ -72,7 +72,14 @@ jobs:
           "$tools/apksigner" sign --ks "$ks" --ks-key-alias nextdo-viaggi \
             --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEYSTORE_PASSWORD \
             --out dist/nextdo-viaggi.apk "$RUNNER_TEMP/nextdo-aligned.apk"
-          "$tools/apksigner" verify --verbose --print-certs dist/nextdo-viaggi.apk
+          certificate_report="$("$tools/apksigner" verify --print-certs dist/nextdo-viaggi.apk)"
+          signing_certificate="$(awk -F ': ' '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print $2}' <<< "$certificate_report")"
+          # Public certificate of the already distributed update channel.
+          expected_certificate="8e94b961b52ed42288bd5d689f4eacdd7809c6687b5739f080dd3a587ae631da"
+          if [[ "$signing_certificate" != "$expected_certificate" ]]; then
+            echo "::error::Certificato diverso dalla release Android già distribuita"
+            exit 1
+          fi
       - name: Genera metadati
         run: |
           python3 - <<'PY'

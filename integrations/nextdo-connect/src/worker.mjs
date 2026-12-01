@@ -2,7 +2,8 @@ const text = (value) => [{type: 'text', text: JSON.stringify(value)}];
 const tripId = {type: 'string', minLength: 1, maxLength: 60};
 const query = {type: 'string', minLength: 1, maxLength: 120};
 const date = {type: 'string', format: 'date', pattern: '^\\d{4}-\\d{2}-\\d{2}$'};
-const status = {type: 'string', enum: ['todo', 'review', 'done']};
+const status = {type: 'string', enum: ['todo', 'review', 'doing', 'waiting', 'done']};
+const area = {type: 'string', enum: ['personal', 'professional']};
 
 // Synthetic records exercise the tools before connecting an authorized NextDo account.
 const agenda = [
@@ -30,21 +31,21 @@ const byTrip = (records) => ({trip_id: id}) => {
   if (!trips.some((trip) => trip.id === id)) throw new Error('Viaggio di prova non trovato.');
   return records.filter((record) => record.trip_id === id);
 };
-const filters = {from: date, to: date, status};
+const filters = {from: date, to: date, status, area};
 const tools = [
-  define('elenca_scadenze', 'Elenca le scadenze personali di prova.', filters, personalAgenda('deadline')),
-  define('elenca_appuntamenti', 'Elenca gli appuntamenti personali di prova.', filters, personalAgenda('appointment')),
-  define('elenca_attivita', 'Elenca le attività personali di prova e il loro stato.', filters, personalAgenda('task')),
-  define('cerca', 'Cerca il titolo di impegni, viaggi e prenotazioni di prova.', {query}, ({query: term}) => {
+  define('elenca_scadenze', 'Elenca le scadenze.', filters, personalAgenda('deadline')),
+  define('elenca_appuntamenti', 'Elenca gli appuntamenti.', filters, personalAgenda('appointment')),
+  define('elenca_attivita', 'Elenca le attività e il loro stato.', filters, personalAgenda('task')),
+  define('cerca', 'Cerca nel titolo degli impegni e dei viaggi.', {query, area}, ({query: term}) => {
     return [...agenda, ...trips, ...bookings].filter(({title}) => title.toLocaleLowerCase('it').includes(term.trim().toLocaleLowerCase('it')));
   }, ['query']),
-  define('elenca_viaggi', 'Elenca i viaggi di prova.', {}, () => trips),
-  define('elenca_prenotazioni', 'Elenca le prenotazioni del viaggio di prova.', {trip_id: tripId}, byTrip(bookings), ['trip_id']),
-  define('consulta_budget', 'Mostra budget e spese del viaggio di prova.', {trip_id: tripId}, (args) => {
+  define('elenca_viaggi', 'Elenca i viaggi personali.', {}, () => trips),
+  define('elenca_prenotazioni', 'Elenca le prenotazioni del viaggio.', {trip_id: tripId}, byTrip(bookings), ['trip_id']),
+  define('consulta_budget', 'Mostra budget e spese del viaggio.', {trip_id: tripId}, (args) => {
     const items = byTrip(expenses)(args);
     return {budget: 90, total: items.reduce((sum, item) => sum + item.amount, 0), currency: 'EUR', expenses: items};
   }, ['trip_id']),
-  define('elenca_documenti', 'Elenca i metadati dei documenti del viaggio di prova.', {trip_id: tripId}, byTrip(documents), ['trip_id']),
+  define('elenca_documenti', 'Elenca i metadati dei documenti del viaggio.', {trip_id: tripId}, byTrip(documents), ['trip_id']),
 ];
 
 function validate(args, schema) {
@@ -66,11 +67,42 @@ function validate(args, schema) {
   if (args.from && args.to && args.from > args.to) throw new Error('Intervallo di date non valido.');
 }
 
+function liveConfigured(env) {
+  return Boolean(env.CONNECT_UPSTREAM_ORIGIN || env.CONNECT_OWNER_ID || env.CONNECT_PERSONAL_READ || env.CONNECT_PROFESSIONAL_READ);
+}
+
+async function callUpstream(name, args, request, env) {
+  if (!env.CONNECT_OWNER_ID || request.headers.get('oai-authenticated-user-id') !== env.CONNECT_OWNER_ID) {
+    throw new Error('Accesso al Site privato richiesto.');
+  }
+  const selectedArea = args.area || 'personal';
+  const token = selectedArea === 'professional' ? env.CONNECT_PROFESSIONAL_READ : env.CONNECT_PERSONAL_READ;
+  if (!token || !env.CONNECT_UPSTREAM_ORIGIN) throw new Error('Area NextDo non collegata.');
+  let origin;
+  try { origin = new URL(env.CONNECT_UPSTREAM_ORIGIN); } catch { throw new Error('Server NextDo non configurato.'); }
+  if (origin.protocol !== 'https:' || origin.username || origin.password || origin.search || origin.hash || origin.pathname !== '/') {
+    throw new Error('Server NextDo non configurato.');
+  }
+  const url = new URL(`/api/connect/v1/${name}`, origin);
+  for (const [key, value] of Object.entries(args)) {
+    url.searchParams.set(key === 'from' || key === 'to' ? key + '_date' : key, value);
+  }
+  let response;
+  try {
+    response = await fetch(url, {headers: {Authorization: `Bearer ${token}`, Accept: 'application/json'},
+      redirect: 'error', signal: AbortSignal.timeout(10000)});
+  } catch { throw new Error('Server NextDo non raggiungibile.'); }
+  if (response.status === 401 || response.status === 403) throw new Error('Credenziale revocata, scaduta o priva di autorizzazione.');
+  if (response.status === 404) throw new Error('Risorsa NextDo non disponibile.');
+  if (!response.ok) throw new Error('Impossibile leggere i dati da NextDo.');
+  try { return await response.json(); } catch { throw new Error('Risposta NextDo non valida.'); }
+}
+
 const reply = (id, result) => Response.json({jsonrpc: '2.0', id, result});
 const rpcError = (id, code, message) => Response.json({jsonrpc: '2.0', id, error: {code, message}});
 
 export default {
-  async fetch(request) {
+  async fetch(request, env = {}) {
     if (new URL(request.url).pathname !== '/mcp') return new Response('NextDo Connect · Ambiente di prova in sola lettura');
     if (request.method !== 'POST') return new Response(null, {status: 405, headers: {Allow: 'POST'}});
     let body;
@@ -87,6 +119,11 @@ export default {
     try {
       const args = params.arguments === undefined ? {} : params.arguments;
       validate(args, tool.definition.inputSchema);
+      if (liveConfigured(env)) {
+        const data = await callUpstream(tool.definition.name, args, request, env);
+        return reply(id, {content: text({source: 'NextDo', data})});
+      }
+      if (args.area === 'professional') throw new Error('Area Professionale da collegare.');
       return reply(id, {content: text({source: 'Dati sintetici', data: tool.run(args)})});
     } catch (error) {
       return reply(id, {isError: true, content: [{type: 'text', text: error.message}]});
