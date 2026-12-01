@@ -18,6 +18,9 @@ def test_work_reschedule(tmp_path):
  for key in ('title','description','kind','status','start_at','labels','scope','assigned_to','courses','reminders','attachments','recurrence'):
   assert changed[key]==old[key],key
  assert c.post(url+'/reschedule',headers=h,json=body).status_code==409
+ finished=c.post('/api/tasks',headers=h,json={'title':'Closed synthetic','status':'done','due_at':'2099-12-10'}).json()['id']
+ closed=c.get('/api/tasks/'+str(finished)).json()
+ assert c.post('/api/tasks/'+str(finished)+'/reschedule',headers=h,json={'due_at':'2099-12-12','revision':closed['work_revision']}).status_code==409
  sign_in(c,h,'calendaruser')
  assert c.post(url+'/reschedule',headers=h,json={'due_at':'2099-12-12','revision':changed['work_revision']}).status_code==403
  c.close()
@@ -36,6 +39,8 @@ def test_personal_reschedule(tmp_path):
  result=next(t for t in c.get(p+'/items').json()['items'] if t['id']==item)
  assert result['due_at']==body['due_at'] and result['title']=='Private synthetic' and result['description']=='Private details' and result['recurrence']=='weekly' and result['status']=='todo'
  assert c.post(url,headers=h,json=body).status_code==409
+ finished=c.post(p+'/items',headers=h,json={'title':'Private closed synthetic','kind':'task','status':'done','due_at':'2099-12-10'}).json()['id']
+ assert c.post(p+'/items/'+str(finished)+'/reschedule',headers=h,json={'due_at':'2099-12-12','expected_due':'2099-12-10'}).status_code==409
  c.post(p+'/lock',headers=h)
  assert c.post(url,headers=h,json={**body,'expected_due':body['due_at']}).status_code==423
  sign_in(c,h,'calendaruser')

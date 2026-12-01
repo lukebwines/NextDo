@@ -711,7 +711,20 @@ function interactiveCalendar(panel,state,options){
  const kinds=options.kinds,kindLabels=Object.fromEntries(kinds.map(([k,label])=>[k,label.replace(/^Nuov[ao] /,'')]));
  let dragging=null;
  function shiftDay(day,n){const d=new Date(day+'T12:00:00');d.setDate(d.getDate()+n);return localDay(d)}
- function selectDay(day){state.day=day;options.onDay?.(day);draw()}
+ function selectDay(day,showActions=false){
+  state.day=day;options.onDay?.(day);draw();
+  if(showActions){
+   const section=panel.querySelector('.calendar-day-detail');
+   section?.scrollIntoView({block:'nearest'});
+   section?.querySelector('h2')?.focus({preventScroll:true});
+  }
+ }
+ function chooseOnDay(day){
+  selectDay(day);
+  const {box,back}=modal('Crea impegno · '+(options.personal?'Area Personale':'Area Professionale'));
+  if(options.personal)back.setAttribute('data-personal-modal','');
+  box.append(node('p','sub','Data selezionata: '+fmt(day)),el('div',{class:'calendar-create-actions'},kinds.map(([kind,label],i)=>btn(label,()=>{back.remove();options.create(kind,day)},i===0?'primary':''))),btn('Annulla',()=>back.remove(),'small'));
+ }
  function shift(n){
   const d=new Date(state.day+'T12:00:00');
   if(state.view==='month'){d.setDate(1);d.setMonth(d.getMonth()+n);selectDay(localDay(d))}
@@ -730,7 +743,7 @@ function interactiveCalendar(panel,state,options){
   view.setAttribute('aria-label','Vista calendario');view.addEventListener('change',()=>{state.view=view.value;draw()});
   const kind=select('calendar-kind',[['all','Tutte le tipologie'],...kinds.map(([k])=>[k,kindLabels[k]])],state.kind);
   kind.setAttribute('aria-label','Tipologia calendario');kind.addEventListener('change',()=>{state.kind=kind.value;draw()});
-  const status=select('calendar-status',[['all','Tutti gli stati'],['open','Aperti'],['review','Da verificare'],['done','Completati']],state.status);
+  const status=select('calendar-status',[['all','Tutti gli stati'],['open','Aperti'],...(options.personal?[['todo','Da fare'],['review','Da verificare'],['done','Completati']]:Object.entries(statuses))],state.status);
   status.setAttribute('aria-label','Stato calendario');status.addEventListener('change',()=>{state.status=status.value;draw()});
   const jump=input('calendar-date','',state.day,'date');jump.setAttribute('aria-label','Vai alla data');
   jump.addEventListener('change',()=>{if(jump.value)selectDay(jump.value)});
@@ -750,7 +763,11 @@ function interactiveCalendar(panel,state,options){
    for(const day of days){
     const d=new Date(day+'T12:00:00'),events=byDay(day);
     const cell=el('div',{'data-calendar-day':day,class:'day '+(d.getMonth()!==month.getMonth()?'outside ':'')+(day===today()?'today ':'')+(day===state.day?'selected-day ':'')});
-    cell.append(el('button',{type:'button',class:'calendar-day-number','aria-pressed':String(day===state.day),'aria-label':'Seleziona '+fmt(day)+' · '+events.length+' impegni',onclick:()=>selectDay(day)},[String(d.getDate())]),node('span','calendar-day-count',events.length?String(events.length):''));
+    cell.append(el('div',{class:'calendar-cell-head'},[
+     el('button',{type:'button',class:'calendar-day-number','aria-pressed':String(day===state.day),'aria-label':'Seleziona '+fmt(day)+' · '+events.length+' impegni',onclick:()=>selectDay(day,true)},[String(d.getDate())]),
+     node('span','calendar-day-count',events.length?String(events.length):''),
+     el('button',{type:'button',class:'calendar-cell-add','aria-label':'Crea impegno il '+fmt(day),title:'Crea impegno il '+fmt(day),onclick:()=>chooseOnDay(day)},[ico('plus')])
+    ]));
     for(const t of events){
      const event=el('button',{type:'button',class:'item '+(t.status==='review'?'review':t.kind==='appointment'?'appointment':t.kind==='note'?'note':'deadline')+(t.status==='done'?' done':''),onclick:()=>options.edit(t),title:t.title},[t.title]);
      if(options.canMove(t)){
@@ -766,7 +783,7 @@ function interactiveCalendar(panel,state,options){
     grid.append(cell);
    }
   }
-  const details=el('section',{class:'card calendar-day-detail'},[node('h2','','Impegni del '+fmt(state.day)),el('div',{class:'calendar-create-actions'},kinds.map(([k,label])=>btn(label,()=>options.create(k,state.day),k===kinds[0][0]?'primary':'')))]);
+  const details=el('section',{class:'card calendar-day-detail'},[el('h2',{tabindex:'-1',text:'Impegni del '+fmt(state.day)}),el('div',{class:'calendar-create-actions'},kinds.map(([k,label])=>btn(label,()=>options.create(k,state.day),k===kinds[0][0]?'primary':'')))]);
   if(options.openAgenda)details.append(btn('Apri agenda del giorno',()=>options.openAgenda(state.day),'small'));
   if(!matching.length)details.append(node('p','sub','Nessun impegno corrispondente per questa giornata.'));
   for(const t of matching){

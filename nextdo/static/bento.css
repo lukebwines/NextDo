@@ -346,3 +346,10 @@ body:not(.elegance-dynamic) .travel-overview-actions>.travel-card:nth-child(2),b
  .calendar-event-title,.personal-agenda-row>.personal-item-row{flex-basis:100%}
  .schedule-row-action{flex-shrink:0}
 }
+
+.calendar-cell-head{display:flex;align-items:center;gap:4px;min-width:0}
+.calendar-cell-add{display:inline-flex;align-items:center;justify-content:center;margin-left:auto;border:1px solid transparent;background:transparent;color:var(--ink);border-radius:8px;min-width:30px;min-height:30px;padding:4px;opacity:.5}
+.calendar-cell-add:hover,.calendar-cell-add:focus,.day:hover .calendar-cell-add,.day.selected-day .calendar-cell-add{opacity:1;border-color:var(--stroke)}
+.calendar-cell-add .ico{width:16px;height:16px}
+.calendar-day-detail h2:focus{outline:none}
+@media(max-width:650px){.calendar-cell-head{flex-direction:column;gap:0}.calendar-cell-add{display:none}.interactive-calendar-grid .calendar-day-count{min-height:1em}}

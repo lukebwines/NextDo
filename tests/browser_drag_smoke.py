@@ -218,6 +218,16 @@ def main():
      cal.get_by_label('Vai alla data').fill(chosen)
      cal.get_by_label('Vista calendario').select_option('week')
      assert cal.locator('.interactive-calendar-grid .day:not(.head)').count()==7
+     day_cell=cal.locator('[data-calendar-day="'+chosen+'"]')
+     day_cell.locator('.calendar-day-number').click()
+     assert cal.locator('.calendar-day-detail h2').evaluate('(e)=>document.activeElement===e')
+     day_cell.locator('.calendar-cell-add').click()
+     chooser=dashboard_page.get_by_role('dialog',name='Crea impegno · Area Professionale')
+     chooser.get_by_role('button',name='Nuova nota',exact=True).click()
+     note_dialog=dashboard_page.get_by_role('dialog',name='Nuova nota')
+     assert note_dialog.locator('input[name="due_at"]').input_value().startswith(chosen)
+     dashboard_page.keyboard.press('Escape')
+     note_dialog.wait_for(state='detached')
      cal.get_by_label('Vista calendario').select_option('day')
      assert cal.locator('.interactive-calendar-grid').count()==0
      cal.get_by_role('button',name='Nuovo appuntamento',exact=True).click()
@@ -241,6 +251,7 @@ def main():
      target.wait_for()
      source.drag_to(target)
      schedule.wait_for()
+     assert source.is_visible()
      assert schedule.get_by_label('Nuova data').input_value()==chosen
      schedule.get_by_role('button',name='Salva nuova data').click()
      schedule.wait_for(state='detached')

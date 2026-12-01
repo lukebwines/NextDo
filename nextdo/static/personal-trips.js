@@ -245,7 +245,7 @@ const NextDoPersonal=(()=>{
    if(!personalCalendarState){personalCalendarState=calendarState();personalCalendarState.status='open'}
    const panel=el('section',{class:'interactive-calendar personal-interactive-calendar'});
    interactiveCalendar(panel,personalCalendarState,{
-    items:items||[],kinds:[['deadline','Nuova scadenza personale'],['appointment','Nuovo appuntamento personale'],['task','Nuova attività o promemoria']],
+    items:items||[],personal:true,kinds:[['deadline','Nuova scadenza personale'],['appointment','Nuovo appuntamento personale'],['task','Nuova attività o promemoria']],
     day:x=>String(x.due_at||'').slice(0,10),create:(kind,day)=>editItem(kind,{due_at:day},{stay:true}),edit:x=>editItem(x.kind,x,{stay:true}),
     canMove:x=>x.status!=='done',move:rescheduleItem
    });
