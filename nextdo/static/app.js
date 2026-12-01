@@ -961,10 +961,19 @@ function groupsView(main){
   panel.append(btn('+ Crea gruppo',()=>{
    const {box,back}=modal('Nuovo gruppo');
    const name=input('name','Nome del gruppo');
-   box.append(field('Nome',name),btn('Salva',async()=>{
-    try{await api('/groups',{method:'POST',body:JSON.stringify({name:name.value})});back.remove();await refresh();render()}
-    catch(e){msg(e.message,true)}
-   },'primary'));
+   let saving=false;
+   const cancel=btn('Annulla',()=>{if(nextDoCanDismissModal(back))back.remove()});
+   const save=btn('Salva',async()=>{
+    if(saving)return;
+    if(!name.value.trim()){msg('Inserire il nome del gruppo.',true);name.focus();return}
+    saving=true;save.disabled=true;cancel.disabled=true;back.setAttribute('data-nextdo-saving','');
+    try{await api('/groups',{method:'POST',body:JSON.stringify({name:name.value.trim()})})}
+    catch(e){msg(e.message,true);return}
+    finally{saving=false;save.disabled=false;cancel.disabled=false;back.removeAttribute('data-nextdo-saving')}
+    back.remove();
+    try{await refresh();render()}catch(e){msg('Gruppo salvato. Aggiornamento della vista non riuscito: '+e.message,true)}
+   },'primary');
+   box.append(field('Nome',name),el('div',{class:'actions'},[cancel,save]));
   },'primary'));
  }
  for(const g of S.groups)panel.append(el('div',{class:'rowtask'},[node('div','taskmain',g.name),btn('Membri',()=>membersForm(g),'small')]));
