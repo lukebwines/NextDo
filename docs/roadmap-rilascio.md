@@ -4,19 +4,19 @@ Baseline verificata su GitHub il 1 dicembre 2026. `main` è a `fdce73c`, con Web
 
 | Area | Stato | Verifica o lavoro residuo |
 | --- | --- | --- |
-| Agenda professionale | API provate. Interfaccia Android aggiornata | Creazione individuale, modifica, completamento globale o per CdS, riapertura, eliminazione e storico dei completati. Ricerca e filtri riuniti sopra il calendario apribile. I permessi si rivalutano sul server a ogni operazione. Restano build e prova di navigazione Android. |
+| Agenda professionale | API provate. Interfaccia Android aggiornata | Creazione individuale, modifica, completamento globale o per CdS, riapertura, eliminazione e storico dei completati. Ricerca e filtri riuniti sopra il calendario apribile. I permessi si rivalutano sul server a ogni operazione. Compilazione e test unitari Android superati. Resta la prova di navigazione sul dispositivo. |
 | Area Personale | Ricerca e filtri Web e Android | In Chromium verificati creazione di una scadenza dalla Home, ricerca, completamento e consultazione dei completati. Restano gli allegati agli impegni e il collaudo Android dei flussi personali e di viaggio. |
 | UX Web e Android | Revisione in corso | Modali Web ridimensionate su smartphone, controlli con etichette associate, navigazione da tastiera e protezione delle modifiche in corso. Home Android con scorciatoie per Calendario e Viaggi. Indietro da una sezione del viaggio riapre la panoramica. Resta la verifica delle schermate secondarie e delle dimensioni carattere su Android. |
 | NextDo Connect | Collaudo isolato concluso sul ramo `dev/nextdo-connect-conferme` | Otto letture e tre scritture con conferma verificate con dati sintetici. Il collaudo attraverso il Site privato resta da effettuare. Le API Connect e l'associazione ai dati di produzione restano disattivate. |
-| Build Android | Build locale bloccata alla risoluzione di Android Gradle Plugin 8.7.3 | Ripetere compilazione release, lint e test in CI. APK e firma della versione candidata da verificare a preparazione definitiva. |
+| Build Android | Compilazione release, lint e unit test superati in GitHub Actions | APK e firma della versione definitiva da verificare prima della distribuzione. |
 | Rilascio | In attesa del completamento | Riservare i numeri stabili a lavoro completato. Verificare che il nuovo version code superi la release realmente in uso. Preparare backup e ripristino, firma e istruzioni. Merge, tag, distribuzione e deploy richiedono approvazione finale. |
 
 ## Verifiche eseguite sul ramo Web e Android
 
-- **Superate.** 166 prove API e di regressione più una verifica specifica sui completamenti per CdS con database temporanei. Copertura delle autorizzazioni per dispositivo, revoca, modifiche dal mobile osservate via Web, email, deduplicazione, archivio, allegati esistenti, viaggi e persistenza.
+- **Superate.** 167 prove API e di regressione con database temporanei. Copertura delle autorizzazioni per dispositivo, revoca, modifiche dal mobile osservate via Web, email, deduplicazione, archivio, allegati esistenti, viaggi e persistenza.
 - **Superate.** Suite reale in Chromium, con i moduli a 360 px nei temi Classico ed Elegance Dynamic. Verifiche sui percorsi della Dashboard, creazione, ricerca e completamento in Area Personale, permessi Kanban, archivio e meteo.
 - **Superate.** Smoke test della navigazione e del Worker email in Node.js. Controllo di coerenza delle dipendenze Python con `pip check`.
-- **Da completare.** Build, lint e test Android sul ramo corrente. Il controllo locale si ferma prima della compilazione. Il file APK già pubblicato ha hash conforme ai suoi metadati e firma conforme al certificato previsto dal workflow.
+- **Superate.** Compilazione Kotlin, lint, unit test e compilazione release in [GitHub Actions](https://github.com/lukebwines/NextDo/actions/runs/46674556531). La build locale si è fermata alla risoluzione di Android Gradle Plugin 8.7.3. Per la baseline pubblicata sono stati verificati hash e certificato. La firma della versione definitiva resta da effettuare.
 - **Da completare.** Caricamento e gestione degli allegati direttamente negli impegni dell’Area Personale. Verifica delle schermate secondarie, notifiche, PDF e gesti sul Galaxy.
 - **Da completare separatamente.** Collaudo end-to-end del Site privato NextDo Connect. Il ramo Web e Android lascia le API sperimentali Connect nel ramo dedicato.
 
