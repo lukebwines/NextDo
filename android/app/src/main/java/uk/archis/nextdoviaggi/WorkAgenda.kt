@@ -26,7 +26,7 @@ internal data class WorkItem(val id:Long,val title:String,val kind:String,val pr
     val timeLabel get()=if(day.isBlank())"Data da definire" else ItalianDateTime.date(day)+(if(instant.isNotBlank())" · "+ItalianDateTime.dateTime(instant).substringAfter(" ",instant) else if(kind=="appointment")" · orario da definire" else "")
 }
 internal data class WorkProjectSummary(val title:String,val total:Int,val done:Int)
-internal data class WorkAgenda(val items:List<WorkItem>,val today:String,val weekStart:String,val timezone:String,val updated:String,val name:String,val projects:List<WorkProjectSummary>?=null)
+internal data class WorkAgenda(val items:List<WorkItem>,val today:String,val weekStart:String,val timezone:String,val updated:String,val name:String,val projects:List<WorkProjectSummary>?=null,val canCreate:Boolean=false)
 internal class WorkApi(private val base:String){
     private val api=TravelApi(base)
     fun pair(code:String):JSONObject {
@@ -48,8 +48,9 @@ internal class WorkApi(private val base:String){
         }while(true)
         val p=first?:error("Agenda non disponibile")
         val projects=if(p.has("projects"))p.arr("projects").map{WorkProjectSummary(it.str("title"),it.optInt("total"),it.optInt("done"))}else null
-        return WorkAgenda(items,p.str("today"),p.str("week_start"),p.str("timezone"),p.str("updated_at"),p.str("display_name"),projects)
+        return WorkAgenda(items,p.str("today"),p.str("week_start"),p.str("timezone"),p.str("updated_at"),p.str("display_name"),projects,p.optBoolean("can_create"))
     }
+    fun create(token:String,body:JSONObject)=api.obj("/work/agenda",token,body)
     fun acknowledge(token:String,id:Long,revision:String)=api.obj("/work/agenda/"+id+"/ack",token,JSONObject().put("revision",revision))
     fun review(token:String,id:Long,revision:String,action:String)=api.obj("/work/agenda/"+id+"/review",token,JSONObject().put("revision",revision).put("action",action))
     fun detail(token:String,id:Long)=api.obj("/work/agenda/"+id,token)
@@ -90,6 +91,7 @@ internal fun WorkScreen(connected:Boolean,agenda:WorkAgenda?,busy:Boolean,error:
     var confirm by remember{mutableStateOf(false)}
     var filter by remember(initialFilter){mutableStateOf(initialFilter)}
     var chosen by remember{mutableStateOf("")}
+    var query by remember{mutableStateOf("")}
     var offset by remember{mutableIntStateOf(0)}
     var visible by remember(filter,chosen,offset){mutableIntStateOf(50)}
     Text("Agenda professionale",fontSize=27.sp,fontWeight=FontWeight.ExtraBold)
@@ -166,7 +168,11 @@ internal fun WorkScreen(connected:Boolean,agenda:WorkAgenda?,busy:Boolean,error:
         }
     }
     val label=when(filter){"tasks"->"Scadenze e attività";"appointments"->"Appuntamenti";"todo"->"Da fare";"urgent"->"Urgenti";"review"->"Da verificare";"late"->"Scadute";"past"->"Appuntamenti trascorsi";"all"->"Tutte le voci aperte";"undated"->"Senza data";else->ItalianDateTime.date(chosen).ifBlank{"Scadenze e appuntamenti della settimana"}}
-    val shown=orderedWork(items.filter{t->if(filter=="week")inWeek(t)&&(chosen.isBlank()||t.day==chosen) else workMatches(t,filter)})
+    val shown=orderedWork(items.filter{item ->
+        val matchesFilter=if(filter=="week")inWeek(item)&&(chosen.isBlank()||item.day==chosen) else workMatches(item,filter)
+        matchesFilter && item.title.contains(query.trim(),ignoreCase=true)
+    })
+    OutlinedTextField(query,{query=it},label={Text("Cerca nell’agenda")},singleLine=true,modifier=Modifier.fillMaxWidth())
     Text(label+" · "+shown.size,fontSize=18.sp,fontWeight=FontWeight.Bold)
     if(shown.isEmpty())Text("Nessuna voce in questo filtro.",color=MutedWork)
     for(t in shown.take(visible)){
@@ -182,6 +188,51 @@ internal fun WorkScreen(connected:Boolean,agenda:WorkAgenda?,busy:Boolean,error:
     }
     if(visible<shown.size)OutlinedButton(onClick={visible+=50}){Text("Mostra altre voci")}
     Text("Presa visione sincronizzata; non modifica lo stato dell’attività.",color=MutedWork,fontSize=12.sp)
+}
+
+@Composable
+internal fun WorkCreateDialog(kind:String,busy:Boolean,error:String,save:(JSONObject)->Unit,close:()->Unit){
+    val appointment=kind=="appointment"
+    val requestId=remember(kind){java.util.UUID.randomUUID().toString().replace("-","")}
+    var title by remember(kind){mutableStateOf("")}
+    var date by remember(kind){mutableStateOf("")}
+    var time by remember(kind){mutableStateOf("")}
+    var description by remember(kind){mutableStateOf("")}
+    var priority by remember(kind){mutableStateOf("normal")}
+    var recurrence by remember(kind){mutableStateOf("none")}
+    var reminder by remember(kind){mutableStateOf(false)}
+    var advanced by remember(kind){mutableStateOf(false)}
+    AlertDialog(
+        onDismissRequest={if(!busy)close()},
+        title={Text(if(appointment)"Nuovo appuntamento di lavoro" else "Nuova scadenza / attività di lavoro")},
+        text={Column(Modifier.heightIn(max=460.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
+            OutlinedTextField(title,{title=it},label={Text("Titolo")},singleLine=true,enabled=!busy)
+            DateField("Data",date,{date=it;if(it.isBlank()){time="";recurrence="none";reminder=false}},enabled=!busy,clearable=!appointment)
+            TimeField("Ora facoltativa",time,{time=it},enabled=!busy&&date.isNotBlank())
+            if(error.isNotBlank())Text(error,color=RedWork)
+            TextButton(onClick={advanced=!advanced},enabled=!busy){Text(if(advanced)"Nascondi impostazioni avanzate" else "Impostazioni avanzate")}
+            if(advanced){
+                OutlinedTextField(description,{description=it},label={Text("Descrizione")},enabled=!busy)
+                Text("Priorità")
+                for(value in listOf("low","normal","high","critical"))FilterChip(priority==value,{priority=value},{Text(priorityName(value))},enabled=!busy)
+                if(date.isNotBlank()){
+                    Text("Ricorrenza")
+                    for((value,label) in listOf("none" to "Mai","daily" to "Ogni giorno","weekly" to "Ogni settimana","monthly" to "Ogni mese","yearly" to "Ogni anno")){
+                        FilterChip(recurrence==value,{recurrence=value},{Text(label)},enabled=!busy)
+                    }
+                    FilterChip(reminder,{reminder=!reminder},{Text("Promemoria un’ora prima")},enabled=!busy)
+                }
+            }
+        }},
+        confirmButton={TextButton(enabled=!busy&&title.isNotBlank()&&title.length<=250&&description.length<=20000&&(!appointment||date.isNotBlank()),onClick={
+            val due=ItalianDateTime.storedDue("",date,time)?:JSONObject.NULL
+            val reminders=org.json.JSONArray()
+            if(reminder)reminders.put(60)
+            save(JSONObject().put("request_id",requestId).put("kind",kind).put("title",title.trim()).put("description",description)
+                .put("due_at",due).put("priority",priority).put("recurrence",recurrence).put("reminders",reminders))
+        }){Text("Salva")}},
+        dismissButton={TextButton(onClick=close,enabled=!busy){Text("Annulla")}}
+    )
 }
 @Composable
 internal fun WorkDetailDialog(detail:JSONObject,busy:Boolean,onMap:(Boolean)->Unit,onReview:(String)->Unit,close:()->Unit){

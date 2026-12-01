@@ -124,7 +124,8 @@ function render(){
  toolbar.append(S.assistantUrl?el('a',{class:'btn small',href:S.assistantUrl,target:'_blank',rel:'noopener noreferrer',text:'ChatGPT Work',title:'Apri la conversazione configurata'}):btn('ChatGPT Work',()=>settingsOpen('general'),'small'));
  main.append(toolbar);
  const titles={dashboard:'Centro operativo',agenda:'Agenda', 'project-progress':'Avanzamenti e cronoprogrammi',mine:'I miei impegni di lavoro',tasks:'Attività e scadenze',appointments:'Appuntamenti',projects:'Progetti',notes:'Note',calendar:'Calendario',courses:'Corsi di Studio',groups:'Gruppi',archive:'Archivio',personal:'Area personale',settings:'Impostazioni'};
- const header=el('div',{class:'top'},[el('div',{},[node('h1','',titles[S.view]),node('div','sub',S.view==='dashboard'?new Date().toLocaleDateString('it-IT',{weekday:'long',day:'numeric',month:'long',year:'numeric'}):S.view==='agenda'&&S.dayFilter?'Impegni del '+fmt(S.dayFilter):'Organizza le attività, rispetta le scadenze.')]),el('div',{class:'top-actions'},[themeButton(),...(['personal','settings','dashboard','project-progress'].includes(S.view)?[]:[btn('+ Nuova',()=>taskForm(null,S.view==='appointments'?'appointment':S.view==='notes'?'note':'task'),'primary')])])]);
+ const sectionSubtitle=S.view==='dashboard'?new Date().toLocaleDateString('it-IT',{weekday:'long',day:'numeric',month:'long',year:'numeric'}):S.view==='agenda'&&S.dayFilter?'Impegni del '+fmt(S.dayFilter):'';
+ const header=el('div',{class:'top'},[el('div',{},[node('h1','',titles[S.view]),...(sectionSubtitle?[node('div','sub',sectionSubtitle)]:[])]),el('div',{class:'top-actions'},[themeButton(),...(['personal','settings','dashboard','project-progress'].includes(S.view)?[]:[btn('+ Nuova',()=>taskForm(null,S.view==='appointments'?'appointment':S.view==='notes'?'note':'task'),'primary')])])]);
  main.append(header);
  if(S.view==='dashboard')dashboard(main);else if(S.view==='archive')NextDoArchive.render(main);else if(['tasks','appointments','notes','mine','agenda'].includes(S.view))taskList(main,S.view);else if(S.view==='projects')NextDoWorkspace.projectView(main);else if(S.view==='project-progress'){main.append(btn('← Torna ai progetti',()=>changeView('projects'),'small'));const progress=el('div',{class:'project-progress-page'});NextDoProgress.dashboard(progress);if(!progress.children.length)progress.append(node('div','empty','Nessun progetto in evidenza o attività assegnata'));main.append(progress)}else if(S.view==='calendar')calendar(main);else if(S.view==='courses')coursesView(main);else if(S.view==='groups')groupsView(main);else if(S.view==='personal')NextDoPersonal.render(main);else settings(main);
 }
@@ -186,6 +187,11 @@ function miniCalendar(pending){
  return card
 }
 function dashboard(main){
+ const createActions=el('div',{class:'dashboard-create',role:'group','aria-label':'Crea in area professionale'});
+ for(const [kind,label,icon] of [['task','Nuova scadenza / attività','list'],['appointment','Nuovo appuntamento','calendar'],['note','Nuova nota','note']]){
+  createActions.append(el('button',{type:'button',class:'btn '+(kind==='task'?'primary':''),onclick:()=>taskForm(null,kind)},[ico(icon),label]));
+ }
+ main.append(createActions);
  main.classList.add('dashboard-page');
  const all=S.tasks.filter(t=>['task','appointment'].includes(t.kind));
  const pending=all.filter(t=>t.status!=='done');
@@ -235,10 +241,8 @@ function dashboard(main){
  quick.append(compose,actions,quickFileInput);
  NextDoFileUI.quickDrop(quick,files=>taskForm(null,'task',makeQuick(),{files,focus:'attachments'}),message=>msg(message,true));
  const extract=el('button',{type:'button',class:'extract-action',onclick:pasteForm},[ico('note'),el('span',{},[node('strong','','Incolla e crea scadenze'),node('small','','NextDo riconosce date e priorità; conferma prima di salvare')]),ico('chevron')]);
- const actionsCard=el('section',{class:'card bento-panel bento-actions'},[el('div',{class:'card-head'},[ico('plus'),node('h2','','Azioni rapide')])]);
- for(const [kind,label,icon] of [['task','Nuova attività','list'],['appointment','Nuovo appuntamento','calendar'],['note','Nuova nota','note']])actionsCard.append(el('button',{type:'button',class:'quick-link',onclick:()=>taskForm(null,kind)},[ico(icon),node('span','',label),ico('chevron')]));
- actionsCard.append(extract);
- const board=el('div',{class:'bento-grid'},[left,miniCalendar(pending),el('div',{class:'bento-stack bento-side'},[actionsCard,quick,dashboardPanel('Senza data','list',undated,()=>agendaOpen('undated'),'Nessuna attività senza data','bento-undated')])]);
+ quick.append(extract);
+ const board=el('div',{class:'bento-grid'},[left,miniCalendar(pending),el('div',{class:'bento-stack bento-side'},[quick,dashboardPanel('Senza data','list',undated,()=>agendaOpen('undated'),'Nessuna attività senza data','bento-undated')])]);
  const progress=el('section',{class:'card elegance-extra elegance-work-progress'},[node('h2','','Stato delle attività'),el('div',{class:'elegance-progress-grid'},[['Da fare',pending.filter(t=>t.status==='todo').length],['In corso',pending.filter(t=>t.status==='doing').length],['In attesa',pending.filter(t=>t.status==='waiting').length],['Da verificare',pending.filter(t=>t.status==='review').length]].map(([label,n])=>el('div',{},[node('span','sub',label),node('strong','',String(n)),el('progress',{value:String(n),max:String(Math.max(1,pending.length)),'aria-label':label})]))),toolbarProgress()]);
  function toolbarProgress(){return el('div',{class:'toolbar'},[btn(NextDoArchive.periodTitle(S.archiveSummary.period)+': '+S.archiveSummary.recent,()=>NextDoArchive.open(S.archiveSummary.period,'agenda'),'small'),btn('Avanzamenti progetti',()=>changeView('project-progress'),'small')])}
  main.append(progress);
@@ -319,7 +323,9 @@ function nextDoMapLinks(query){
 function taskForm(t=null,kind='task',suggestion=null,preferences={}){
  const editing=!!t;
  let currentId=t?.id||null;
- const {box,back}=modal(editing?'Modifica attività o nota':'Nuova attività o nota');
+ const titleByKind={task:'Scadenza / attività',appointment:'Appuntamento',note:'Nota'};
+ const formKind=t?.kind||kind;
+ const {box,back}=modal(editing?'Modifica '+(titleByKind[formKind]||'Attività').toLowerCase():({task:'Nuova scadenza / attività',appointment:'Nuovo appuntamento',note:'Nuova nota'}[formKind]||'Nuova attività'));
  const form=el('form',{class:'formgrid'});
  const title=input('title','Titolo',t?.title||suggestion?.title||'');
  const desc=el('textarea',{class:'field',name:'description',rows:'5'});
@@ -1087,9 +1093,28 @@ init().catch(e=>{$('app').replaceChildren(node('div','authbox','Errore di avvio:
 
 async function workMobileEditor(){
  const {box,back}=modal('NextDo Android · Professionale');
- const code=node('p','sub','Genera un codice monouso valido 5 minuti. Il dispositivo avrà accesso in sola lettura alle scadenze e agli appuntamenti visibili nel tuo account, per 30 giorni. L’associazione Viaggi non cambia.');
+ const code=node('p','sub','Il codice monouso dura 5 minuti. Il dispositivo associato accede all’agenda professionale per 30 giorni. Puoi autorizzare la creazione di impegni individuali per ciascun dispositivo.');
  const list=el('div');
- const refresh=async()=>{try{const devices=await api('/work-mobile/devices');list.replaceChildren();for(const d of devices){list.append(el('div',{class:'rowtask'},[node('div','taskmain',d.label+' · '+(d.revoked?'Revocato':d.expires*1000<=Date.now()?'Scaduto':'Attivo fino al '+new Date(d.expires*1000).toLocaleString('it-IT'))),...(!d.revoked?[btn('Revoca',async()=>{if(!confirm('Revocare questo dispositivo professionale?'))return;try{await api('/work-mobile/devices/'+encodeURIComponent(d.id)+'/revoke',{method:'POST'});await refresh()}catch(e){msg(e.message,true)}},'small')]:[])]))}}catch(e){msg(e.message,true)}};
+ const refresh=async()=>{
+  try{
+   const devices=await api('/work-mobile/devices');
+   list.replaceChildren();
+   for(const d of devices){
+    const path='/work-mobile/devices/'+encodeURIComponent(d.id);
+    const active=!d.revoked&&d.expires*1000>Date.now();
+    const status=d.revoked?'Revocato':active?'Attivo fino al '+new Date(d.expires*1000).toLocaleString('it-IT'):'Scaduto';
+    const row=el('div',{class:'rowtask'},[node('div','taskmain',d.label+' · '+status)]);
+    if(active)row.append(btn(d.can_create?'Disattiva creazione':'Consenti creazione',async()=>{
+     if(!d.can_create&&!confirm('Consentire a questo dispositivo di creare impegni professionali individuali?'))return;
+     try{await api(path+'/creation',{method:'POST',body:JSON.stringify({enabled:!d.can_create})});await refresh()}catch(e){msg(e.message,true)}
+    },'small'),btn('Revoca',async()=>{
+     if(!confirm('Revocare questo dispositivo professionale?'))return;
+     try{await api(path+'/revoke',{method:'POST'});await refresh()}catch(e){msg(e.message,true)}
+    },'small'));
+    list.append(row);
+   }
+  }catch(e){msg(e.message,true)}
+ };
  if(S.me.role==='admin')box.append(btn('Configura push Firebase',workPushEditor,'small'));
  box.append(code,btn('Genera codice',async()=>{try{const r=await api('/work-mobile/pair',{method:'POST'});const inputCode=el('input',{class:'field',value:r.code,readonly:'readonly'});code.replaceChildren(document.createTextNode('Codice monouso (5 minuti): '),inputCode);inputCode.select()}catch(e){msg(e.message,true)}},'primary'),list,btn('Chiudi',()=>back.remove(),'small'));await refresh();
 }

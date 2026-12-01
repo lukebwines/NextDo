@@ -1,7 +1,8 @@
-"""Explicitly paired, read-only professional agenda; no travel or admin access."""
+"""Paired professional agenda, with separately authorized creation."""
 import hashlib,re,secrets,time,json
 from datetime import datetime,date,timedelta,timezone
 from fastapi import HTTPException,Request
+from pydantic import BaseModel, Field
 from . import work_push, assistant_link, workspace
 
 def fail(code,msg):raise HTTPException(code,msg)
@@ -15,7 +16,22 @@ def ensure(c):
  c.execute("""CREATE TABLE IF NOT EXISTS work_mobile_devices(id TEXT PRIMARY KEY,user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,label TEXT NOT NULL,hash TEXT UNIQUE NOT NULL,password_hash TEXT NOT NULL,expires REAL NOT NULL,created REAL NOT NULL,revoked INTEGER NOT NULL DEFAULT 0)""")
  c.execute("""CREATE TABLE IF NOT EXISTS work_mobile_alert_tokens(hash TEXT PRIMARY KEY,device_id TEXT NOT NULL UNIQUE REFERENCES work_mobile_devices(id) ON DELETE CASCADE)""")
  c.execute("""CREATE TABLE IF NOT EXISTS work_mobile_ack(user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,task_id INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,revision TEXT NOT NULL,seen REAL NOT NULL,PRIMARY KEY(user_id,task_id))""")
+ c.execute("""CREATE TABLE IF NOT EXISTS work_mobile_create_grants(device_id TEXT PRIMARY KEY REFERENCES work_mobile_devices(id) ON DELETE CASCADE)""")
+ c.execute("""CREATE TABLE IF NOT EXISTS work_mobile_creations(device_id TEXT NOT NULL REFERENCES work_mobile_devices(id) ON DELETE CASCADE,request_id TEXT NOT NULL,payload_hash TEXT NOT NULL,task_id INTEGER REFERENCES tasks(id) ON DELETE SET NULL,PRIMARY KEY(device_id,request_id))""")
  work_push.ensure(c)
+
+class MobileWorkCreation(BaseModel, extra="forbid"):
+ request_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+ title: str = Field(min_length=1,max_length=250)
+ description: str = Field(default="",max_length=20000)
+ kind: str = "task"
+ due_at: str | None = Field(default=None,max_length=32)
+ priority: str = "normal"
+ recurrence: str = "none"
+ reminders: list[int] = Field(default_factory=list,max_length=20)
+
+def can_create(c,device_id):
+ return c.execute("SELECT 1 FROM work_mobile_create_grants WHERE device_id=?",(device_id,)).fetchone() is not None
 def revision(t):
  return digest(repr(tuple(t[k] for k in ("id","updated_at","due_at","start_at","priority","status","kind","title","description"))))
 def seen(c,u,t):
@@ -41,7 +57,7 @@ def review_options(c,u,t):
 def confirmed_fields(description,labels):
  return description.replace('DA VERIFICARE - scadenza proposta automaticamente da email, non convalidata.','Scadenza confermata manualmente (origine: email Gmail NextDo).',1).replace('[DA VERIFICARE] Scadenza generata automaticamente, non convalidata.','Scadenza confermata manualmente (origine: Cloudflare Email Routing).',1),[x for x in labels if x!='Da verificare']
 
-def register(app,*,conn,user,csrf,accessible,tz,record,data_path,iso):
+def register(app,*,conn,user,csrf,accessible,tz,record,data_path,iso,create_task):
  with conn() as c:ensure(c)
  work_push.register(app,conn=conn,user=user,csrf=csrf,accessible=accessible,data_path=data_path,revision=revision,seen=seen)
  def credentials(c,uid):
@@ -151,7 +167,18 @@ def register(app,*,conn,user,csrf,accessible,tz,record,data_path,iso):
   u=user(req)
   with conn() as c:
    ensure(c)
-   return [dict(x) for x in c.execute("SELECT id,label,created,expires,revoked FROM work_mobile_devices WHERE user_id=? ORDER BY created DESC",(u["id"],))]
+   return [dict(x) for x in c.execute("SELECT id,label,created,expires,revoked,EXISTS(SELECT 1 FROM work_mobile_create_grants g WHERE g.device_id=d.id) AS can_create FROM work_mobile_devices d WHERE user_id=? ORDER BY created DESC",(u["id"],))]
+ @app.post("/api/work-mobile/devices/{did}/creation")
+ def set_creation(did:str,req:Request,b:dict):
+  u=user(req);csrf(req)
+  enabled=b.get("enabled")
+  if type(enabled) is not bool:fail(400,"Autorizzazione non valida")
+  with conn() as c:
+   if not c.execute("SELECT 1 FROM work_mobile_devices WHERE id=? AND user_id=? AND revoked=0 AND expires>?",(did,u["id"],time.time())).fetchone():fail(404,"Dispositivo attivo non trovato")
+   if enabled:c.execute("INSERT OR IGNORE INTO work_mobile_create_grants VALUES(?)",(did,))
+   else:c.execute("DELETE FROM work_mobile_create_grants WHERE device_id=?",(did,))
+   record(c,u["id"],"mobile_creation_enabled" if enabled else "mobile_creation_disabled","work_mobile",None)
+  return {"ok":True}
  @app.post("/api/work-mobile/devices/{did}/revoke")
  def revoke(did:str,req:Request):
   u=user(req);csrf(req)
@@ -184,6 +211,24 @@ def register(app,*,conn,user,csrf,accessible,tz,record,data_path,iso):
  def assistant_pref(req:Request):
   with conn() as c:
    u,d=auth(c,req);return assistant_link.get(c,u['id'])
+ @app.post("/api/mobile/v1/work/agenda")
+ def create(req:Request,b:MobileWorkCreation):
+  with conn() as c:
+   c.execute("BEGIN IMMEDIATE")
+   u,d=auth(c,req)
+   if not can_create(c,d["id"]):fail(403,"Autorizza la creazione per questo dispositivo da NextDo Web")
+   if b.kind not in ("task","appointment") or not b.title.strip():fail(400,"Tipo o titolo non valido")
+   if b.kind=="appointment" and not b.due_at:fail(400,"Inserire la data dell’appuntamento")
+   fields=b.model_dump(exclude={"request_id"})
+   payload_hash=digest(json.dumps(fields,sort_keys=True))
+   saved=c.execute("SELECT payload_hash,task_id FROM work_mobile_creations WHERE device_id=? AND request_id=?",(d["id"],b.request_id)).fetchone()
+   if saved:
+    if saved["payload_hash"]!=payload_hash or saved["task_id"] is None:fail(409,"Richiesta già utilizzata")
+    return {"id":saved["task_id"]}
+   result=create_task(c,u,fields)
+   c.execute("INSERT INTO work_mobile_creations VALUES(?,?,?,?)",(d["id"],b.request_id,payload_hash,result["id"]))
+   record(c,u["id"],"mobile_create","task",result["id"])
+   return result
  @app.get("/api/mobile/v1/work/agenda")
  def agenda(req:Request,after:int=0):
   if after<0:fail(400,"Cursore non valido")
@@ -208,7 +253,7 @@ def register(app,*,conn,user,csrf,accessible,tz,record,data_path,iso):
      for t in c.execute("SELECT * FROM tasks WHERE project_id=?",(p["id"],)):
       if accessible(c,u,t):counts[t["status"]]=counts.get(t["status"],0)+1
      projects.append({"id":p["id"],"title":p["title"],"total":sum(counts.values()),"done":counts.get("done",0)})
-   return {"items":rows,"next_after":rows[-1]["id"] if more else None,"today":today.isoformat(),"week_start":monday.isoformat(),"timezone":str(tz),"updated_at":now.isoformat(),"display_name":u["display_name"],"projects":projects}
+   return {"items":rows,"next_after":rows[-1]["id"] if more else None,"today":today.isoformat(),"week_start":monday.isoformat(),"timezone":str(tz),"updated_at":now.isoformat(),"display_name":u["display_name"],"projects":projects,"can_create":can_create(c,d["id"])}
  @app.get("/api/mobile/v1/work/agenda/{tid}")
  def detail(tid:int,req:Request):
   with conn() as c:
