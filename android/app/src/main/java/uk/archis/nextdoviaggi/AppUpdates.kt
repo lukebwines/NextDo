@@ -16,12 +16,16 @@ data class TravelUpdate(val version: String, val code: Long, val sha256: String,
 internal fun newestUpdate(current: Long, candidates: Sequence<TravelUpdate>): TravelUpdate? =
     candidates.filter { it.code > current }.maxByOrNull { it.code }
 
+private val stableTagPattern = Regex("android-v[0-9]+\\.[0-9]+\\.[0-9]+")
+
+internal fun isStableAndroidRelease(tag: String, draft: Boolean, prerelease: Boolean): Boolean =
+    !draft && !prerelease && stableTagPattern.matches(tag)
+
 object AppUpdates {
     private const val REPO = "lukebwines/NextDo"
     private const val LIMIT = 64 * 1024 * 1024
     private val hosts = setOf("api.github.com", "github.com", "release-assets.githubusercontent.com",
         "objects.githubusercontent.com", "github-releases.githubusercontent.com")
-    private val tagPattern = Regex("android-v[0-9]+\\.[0-9]+\\.[0-9]+(?:-test)?")
     private val hashPattern = Regex("[a-f0-9]{64}")
 
     private fun <T> get(raw: String, limit: Int, consume: (InputStream) -> T): T {
@@ -65,7 +69,7 @@ object AppUpdates {
                 for (i in 0 until releases.length()) {
                     val r = releases.getJSONObject(i)
                     val tag = r.optString("tag_name")
-                    if (r.optBoolean("draft") || !tagPattern.matches(tag)) continue
+                    if (!isStableAndroidRelease(tag, r.optBoolean("draft"), r.optBoolean("prerelease"))) continue
                     val assets = r.optJSONArray("assets") ?: continue
                     val names = (0 until assets.length()).map { assets.getJSONObject(it).optString("name") }
                     if (!names.containsAll(listOf("nextdo-viaggi.apk", "nextdo-viaggi.json"))) continue

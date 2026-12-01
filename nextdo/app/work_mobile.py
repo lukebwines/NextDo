@@ -2,7 +2,8 @@
 import hashlib,re,secrets,time,json
 from datetime import datetime,date,timedelta,timezone
 from fastapi import HTTPException,Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
+from typing import Literal
 from . import work_push, assistant_link, workspace
 
 def fail(code,msg):raise HTTPException(code,msg)
@@ -29,6 +30,23 @@ class MobileWorkCreation(BaseModel, extra="forbid"):
  priority: str = "normal"
  recurrence: str = "none"
  reminders: list[int] = Field(default_factory=list,max_length=20)
+
+class MobileWorkAction(BaseModel, extra="forbid"):
+ revision: str = Field(pattern=r"^[a-f0-9]{64}$")
+ action: Literal["complete","reopen","complete_course","reopen_course","delete"]
+ course_id: int | None = Field(default=None,gt=0)
+
+class MobileWorkEdit(BaseModel, extra="forbid"):
+ revision: str = Field(pattern=r"^[a-f0-9]{64}$")
+ title: str = Field(min_length=1,max_length=250)
+ description: str = Field(max_length=50000)
+ priority: Literal["low","normal","high","critical"]
+ due_at: str | None = Field(max_length=32)
+
+ @model_validator(mode="after")
+ def title_not_blank(self):
+  if not self.title.strip():raise ValueError("Inserire il titolo")
+  return self
 
 def can_create(c,device_id):
  return c.execute("SELECT 1 FROM work_mobile_create_grants WHERE device_id=?",(device_id,)).fetchone() is not None
@@ -57,7 +75,7 @@ def review_options(c,u,t):
 def confirmed_fields(description,labels):
  return description.replace('DA VERIFICARE - scadenza proposta automaticamente da email, non convalidata.','Scadenza confermata manualmente (origine: email Gmail NextDo).',1).replace('[DA VERIFICARE] Scadenza generata automaticamente, non convalidata.','Scadenza confermata manualmente (origine: Cloudflare Email Routing).',1),[x for x in labels if x!='Da verificare']
 
-def register(app,*,conn,user,csrf,accessible,tz,record,data_path,iso,create_task):
+def register(app,*,conn,user,csrf,accessible,tz,record,data_path,iso,create_task,toggle_task,complete_course,delete_task,files_path):
  with conn() as c:ensure(c)
  work_push.register(app,conn=conn,user=user,csrf=csrf,accessible=accessible,data_path=data_path,revision=revision,seen=seen)
  def credentials(c,uid):
@@ -86,6 +104,20 @@ def register(app,*,conn,user,csrf,accessible,tz,record,data_path,iso,create_task
   t=c.execute("SELECT * FROM tasks WHERE id=? AND kind IN ('task','appointment')",(tid,)).fetchone()
   if not t or not accessible(c,u,t):fail(404,"Voce non disponibile")
   return t
+ def course_actions(c,u,t):
+  if t["completion_mode"]!="per_course" or t["scope"] not in ("cds","common","group","project"):return []
+  return [
+   dict(row) for row in c.execute(
+    "SELECT c.id,c.code,tc.done FROM task_courses tc JOIN courses c ON c.id=tc.course_id WHERE tc.task_id=? ORDER BY c.code",
+    (t["id"],)
+   ) if u["role"]=="admin" or workspace.owns_course(c,u["id"],row["id"])
+  ]
+ def require_management(c,req,tid,expected_revision):
+  u,d=auth(c,req)
+  t=allowed_task(c,u,tid)
+  if not can_create(c,d["id"]):fail(403,"Autorizza la gestione per questo dispositivo da NextDo Web")
+  if expected_revision!=revision(t):fail(409,"Voce modificata: riapri la scheda")
+  return u,t
  def key_for(d,t):
   return digest(d["id"]+":"+revision(t))
  def review(c,u,tid,b):
@@ -230,23 +262,23 @@ def register(app,*,conn,user,csrf,accessible,tz,record,data_path,iso,create_task
    record(c,u["id"],"mobile_create","task",result["id"])
    return result
  @app.get("/api/mobile/v1/work/agenda")
- def agenda(req:Request,after:int=0):
+ def agenda(req:Request,after:int=0,completed:bool=False):
   if after<0:fail(400,"Cursore non valido")
   with conn() as c:
    u,d=auth(c,req)
    now=datetime.now(tz);today=now.date();monday=today-timedelta(days=today.weekday())
    rows=[]
-   for t in c.execute("SELECT * FROM tasks WHERE id>? AND kind IN ('task','appointment') AND status!='done' ORDER BY id",(after,)):
+   for t in c.execute("SELECT * FROM tasks WHERE id>? AND kind IN ('task','appointment') AND (status='done')=? ORDER BY id",(after,completed)):
     if not accessible(c,u,t):continue
     day,instant=day_info(t["due_at"],tz)
     overdue=False
-    if day:
+    if day and not completed:
      overdue=day<today.isoformat() if not instant else datetime.fromisoformat(instant)<now
     rows.append({"id":t["id"],"title":t["title"],"kind":t["kind"],"priority":t["priority"],"status":t["status"],"due_at":t["due_at"],"day":day,"instant":instant,"overdue":overdue,"updated_at":t["updated_at"],"revision":revision(t),"acknowledged":seen(c,u,t) is not None,**review_options(c,u,t)})
     if len(rows)>200:break
    more=len(rows)>200;rows=rows[:200]
    projects=[]
-   if after==0:
+   if after==0 and not completed:
     for p in c.execute("SELECT * FROM projects WHERE archived_at IS NULL ORDER BY updated_at DESC,id DESC"):
      if not workspace.project_can_view(c,u,p):continue
      counts={}
@@ -257,9 +289,49 @@ def register(app,*,conn,user,csrf,accessible,tz,record,data_path,iso,create_task
  @app.get("/api/mobile/v1/work/agenda/{tid}")
  def detail(tid:int,req:Request):
   with conn() as c:
-   u,d=auth(c,req);t=c.execute("SELECT * FROM tasks WHERE id=? AND kind IN ('task','appointment')",(tid,)).fetchone()
-   if not t or not accessible(c,u,t):fail(404,"Voce non disponibile")
-   return {"id":t["id"],"title":t["title"],"description":t["description"] or "","address":t["address"] or "","kind":t["kind"],"status":t["status"],"priority":t["priority"],"due_at":t["due_at"],"start_at":t["start_at"],"revision":revision(t),"acknowledged":seen(c,u,t) is not None,**review_options(c,u,t)}
+   u,d=auth(c,req);t=allowed_task(c,u,tid)
+   management=can_create(c,d["id"])
+   can_edit=management and workspace.can_write(c,u,t)
+   per_course=t["completion_mode"]=="per_course" and c.execute("SELECT 1 FROM task_courses WHERE task_id=?",(tid,)).fetchone()
+   can_toggle=management and t["status"]!="review" and not per_course and workspace.can_finish(c,u,t)
+   return {"id":t["id"],"title":t["title"],"description":t["description"] or "","address":t["address"] or "","kind":t["kind"],"status":t["status"],"priority":t["priority"],"due_at":t["due_at"],"start_at":t["start_at"],"revision":revision(t),"acknowledged":seen(c,u,t) is not None,**review_options(c,u,t),
+           "can_edit":bool(can_edit),"can_toggle":bool(can_toggle),"courses":course_actions(c,u,t) if management and t["status"]!="review" else []}
+ @app.post("/api/mobile/v1/work/agenda/{tid}/edit")
+ def edit(tid:int,req:Request,b:MobileWorkEdit):
+  with conn() as c:
+   c.execute("BEGIN IMMEDIATE")
+   u,t=require_management(c,req,tid,b.revision)
+   if not workspace.can_write(c,u,t):fail(403,"Modifica non autorizzata")
+   if b.due_at!=t["due_at"]:
+    day,instant=day_info(b.due_at,tz)
+    if b.due_at and not day:fail(400,"Data non valida")
+    if not b.due_at and t["kind"]=="appointment" and t["status"]!="review":fail(400,"Inserire la data dell’appuntamento")
+    start_day,start=day_info(t["start_at"],tz)
+    if day and start_day:
+     due_time=datetime.fromisoformat(instant).astimezone(timezone.utc) if instant else datetime.fromisoformat(day).replace(tzinfo=tz).astimezone(timezone.utc)
+     start_time=datetime.fromisoformat(start).astimezone(timezone.utc) if start else datetime.fromisoformat(start_day).replace(tzinfo=tz).astimezone(timezone.utc)
+     if due_time<start_time:fail(400,"La scadenza precede la data di inizio")
+   c.execute("UPDATE tasks SET title=?,description=?,priority=?,due_at=?,updated_at=? WHERE id=?",
+             (b.title.strip(),b.description,b.priority,b.due_at,iso(),tid))
+   record(c,u["id"],"mobile_edit","task",tid)
+  return {"ok":True}
+ @app.post("/api/mobile/v1/work/agenda/{tid}/action")
+ def action(tid:int,req:Request,b:MobileWorkAction):
+  with conn() as c:
+   c.execute("BEGIN IMMEDIATE")
+   u,t=require_management(c,req,tid,b.revision)
+   if b.action in ("complete","reopen"):
+    if (t["status"]=="done")!=(b.action=="reopen"):fail(409,"Lo stato della voce è cambiato")
+    return toggle_task(c,u,tid)
+   if b.action in ("complete_course","reopen_course"):
+    if t["status"]=="review":fail(400,"Confermare prima la voce")
+    course=next((x for x in course_actions(c,u,t) if x["id"]==b.course_id),None)
+    if course is None:fail(403,"CdS non autorizzato")
+    if bool(course["done"])!=(b.action=="reopen_course"):fail(409,"Lo stato del CdS è cambiato")
+    return complete_course(c,u,tid,b.course_id)
+   paths=delete_task(c,u,tid)
+  for path in paths:(files_path/path).unlink(missing_ok=True)
+  return {"ok":True}
 
  @app.post("/api/mobile/v1/work/alerts/enable")
  def enable_alerts(req:Request):

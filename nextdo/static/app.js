@@ -1093,7 +1093,7 @@ init().catch(e=>{$('app').replaceChildren(node('div','authbox','Errore di avvio:
 
 async function workMobileEditor(){
  const {box,back}=modal('NextDo Android · Professionale');
- const code=node('p','sub','Il codice monouso dura 5 minuti. Il dispositivo associato accede all’agenda professionale per 30 giorni. Puoi autorizzare la creazione di impegni individuali per ciascun dispositivo.');
+ const code=node('p','sub','Il codice monouso dura 5 minuti. Il dispositivo associato accede all’agenda professionale per 30 giorni. Puoi autorizzare la gestione per ciascun dispositivo, con i permessi del tuo account.');
  const list=el('div');
  const refresh=async()=>{
   try{
@@ -1104,8 +1104,8 @@ async function workMobileEditor(){
     const active=!d.revoked&&d.expires*1000>Date.now();
     const status=d.revoked?'Revocato':active?'Attivo fino al '+new Date(d.expires*1000).toLocaleString('it-IT'):'Scaduto';
     const row=el('div',{class:'rowtask'},[node('div','taskmain',d.label+' · '+status)]);
-    if(active)row.append(btn(d.can_create?'Disattiva creazione':'Consenti creazione',async()=>{
-     if(!d.can_create&&!confirm('Consentire a questo dispositivo di creare impegni professionali individuali?'))return;
+    if(active)row.append(btn(d.can_create?'Disattiva gestione':'Consenti gestione',async()=>{
+     if(!d.can_create&&!confirm('Consentire a questo dispositivo di creare impegni individuali e gestire le voci professionali consentite dal tuo account?'))return;
      try{await api(path+'/creation',{method:'POST',body:JSON.stringify({enabled:!d.can_create})});await refresh()}catch(e){msg(e.message,true)}
     },'small'),btn('Revoca',async()=>{
      if(!confirm('Revocare questo dispositivo professionale?'))return;

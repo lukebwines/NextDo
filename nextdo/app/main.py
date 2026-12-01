@@ -511,48 +511,60 @@ def task_update(tid:int,b:TaskIn,req:Request):
 @app.delete('/api/tasks/{tid}')
 def task_delete(tid:int,req:Request):
  u=user(req);csrf(req)
- with conn() as c:
-  t=c.execute('SELECT * FROM tasks WHERE id=?',(tid,)).fetchone()
-  if not t:err(404,'Attività non trovata')
-  if not can_edit(c,u,t):err()
-  paths=[r['stored'] for r in c.execute('SELECT stored FROM attachments WHERE task_id=?',(tid,))]
-  c.execute('DELETE FROM tasks WHERE id=?',(tid,));record(c,u['id'],'delete','task',tid)
+ with conn() as c:paths=delete_task(c,u,tid)
  for p in paths:(FILES/p).unlink(missing_ok=True)
  return {'ok':True}
+
+def delete_task(c,u,tid):
+ t=c.execute('SELECT * FROM tasks WHERE id=?',(tid,)).fetchone()
+ if not t:err(404,'Attività non trovata')
+ if not can_edit(c,u,t):err()
+ paths=[r['stored'] for r in c.execute('SELECT stored FROM attachments WHERE task_id=?',(tid,))]
+ c.execute('DELETE FROM tasks WHERE id=?',(tid,));record(c,u['id'],'delete','task',tid)
+ return paths
+
+
 @app.post('/api/tasks/{tid}/complete/{cid}')
 def complete_course(tid:int,cid:int,req:Request):
  u=user(req);csrf(req)
- with conn() as c:
-  t=c.execute('SELECT * FROM tasks WHERE id=?',(tid,)).fetchone()
-  if not t:err(404,'Attività non trovata')
-  if not accessible(c,u,t):err()
-  if t['scope'] not in ('cds','common','group','project'):err()
-  if not is_admin(u) and not workspace.owns_course(c,u['id'],cid):err(403,'CdS non assegnato')
-  if t['completion_mode']!='per_course':err(400,'Attività a completamento globale')
-  course=c.execute('SELECT c.code,tc.done FROM task_courses tc JOIN courses c ON c.id=tc.course_id WHERE tc.task_id=? AND tc.course_id=?',(tid,cid)).fetchone()
-  if not course:err(404,'CdS non associato')
-  c.execute('UPDATE task_courses SET done=1-done WHERE task_id=? AND course_id=?',(tid,cid))
-  total=c.execute('SELECT COUNT(*),SUM(done) FROM task_courses WHERE task_id=?',(tid,)).fetchone()
-  next_status='done' if total[0] and total[0]==total[1] else 'doing'
-  c.execute('UPDATE tasks SET status=?,updated_at=? WHERE id=?',(next_status,iso(),tid))
-  note=('Riapertura CdS: ' if course['done'] else 'Completamento CdS: ')+course['code']
-  c.execute('INSERT INTO task_progress(task_id,actor_id,old_status,new_status,note) VALUES(?,?,?,?,?)',(tid,u['id'],t['status'],next_status,note))
-  record(c,u['id'],'complete_course','task',tid)
+ with conn() as c:return complete_task_course(c,u,tid,cid)
+
+def complete_task_course(c,u,tid,cid):
+ t=c.execute('SELECT * FROM tasks WHERE id=?',(tid,)).fetchone()
+ if not t:err(404,'Attività non trovata')
+ if not accessible(c,u,t):err()
+ if t['scope'] not in ('cds','common','group','project'):err()
+ if not is_admin(u) and not workspace.owns_course(c,u['id'],cid):err(403,'CdS non assegnato')
+ if t['completion_mode']!='per_course':err(400,'Attività a completamento globale')
+ course=c.execute('SELECT c.code,tc.done FROM task_courses tc JOIN courses c ON c.id=tc.course_id WHERE tc.task_id=? AND tc.course_id=?',(tid,cid)).fetchone()
+ if not course:err(404,'CdS non associato')
+ c.execute('UPDATE task_courses SET done=1-done WHERE task_id=? AND course_id=?',(tid,cid))
+ total=c.execute('SELECT COUNT(*),SUM(done) FROM task_courses WHERE task_id=?',(tid,)).fetchone()
+ next_status='done' if total[0] and total[0]==total[1] else 'doing'
+ c.execute('UPDATE tasks SET status=?,updated_at=? WHERE id=?',(next_status,iso(),tid))
+ note=('Riapertura CdS: ' if course['done'] else 'Completamento CdS: ')+course['code']
+ c.execute('INSERT INTO task_progress(task_id,actor_id,old_status,new_status,note) VALUES(?,?,?,?,?)',(tid,u['id'],t['status'],next_status,note))
+ record(c,u['id'],'complete_course','task',tid)
  return {'ok':True}
+
+
 @app.post('/api/tasks/{tid}/toggle')
 def toggle(tid:int,req:Request):
  u=user(req);csrf(req)
- with conn() as c:
-  t=c.execute('SELECT * FROM tasks WHERE id=?',(tid,)).fetchone()
-  if not t:err(404,'Attività non trovata')
-  if not workspace.can_finish(c,u,t):err()
-  if t['status']=='review':err(400,'Verificare e confermare la scadenza prima di completarla')
-  if t['completion_mode']=='per_course' and c.execute('SELECT 1 FROM task_courses WHERE task_id=?',(tid,)).fetchone():err(400,'Completare separatamente i CdS')
-  next_status='todo' if t['status']=='done' else 'done'
-  c.execute('UPDATE tasks SET status=?,updated_at=? WHERE id=?',(next_status,iso(),tid))
-  c.execute('INSERT INTO task_progress(task_id,actor_id,old_status,new_status,note) VALUES(?,?,?,?,?)',(tid,u['id'],t['status'],next_status,''))
-  record(c,u['id'],'toggle','task',tid)
+ with conn() as c:return toggle_task(c,u,tid)
+
+def toggle_task(c,u,tid):
+ t=c.execute('SELECT * FROM tasks WHERE id=?',(tid,)).fetchone()
+ if not t:err(404,'Attività non trovata')
+ if not workspace.can_finish(c,u,t):err()
+ if t['status']=='review':err(400,'Verificare e confermare la scadenza prima di completarla')
+ if t['completion_mode']=='per_course' and c.execute('SELECT 1 FROM task_courses WHERE task_id=?',(tid,)).fetchone():err(400,'Completare separatamente i CdS')
+ next_status='todo' if t['status']=='done' else 'done'
+ c.execute('UPDATE tasks SET status=?,updated_at=? WHERE id=?',(next_status,iso(),tid))
+ c.execute('INSERT INTO task_progress(task_id,actor_id,old_status,new_status,note) VALUES(?,?,?,?,?)',(tid,u['id'],t['status'],next_status,''))
+ record(c,u['id'],'toggle','task',tid)
  return {'ok':True}
+
 
 MAX_FILE=15*1024*1024
 @app.post('/api/tasks/{tid}/attachments')
@@ -749,7 +761,8 @@ from . import personal_trips
 personal_trips.register_routes(app,user=user,csrf=csrf,conn=conn,data_path=DATA,ph=PH)
 from . import work_mobile
 work_mobile.register(app,conn=conn,user=user,csrf=csrf,accessible=accessible,tz=TZ,record=record,data_path=DATA,iso=iso,
- create_task=lambda c,u,fields:create_task(c,u,TaskIn(**fields)))
+ create_task=lambda c,u,fields:create_task(c,u,TaskIn(**fields)),
+ toggle_task=toggle_task,complete_course=complete_task_course,delete_task=delete_task,files_path=FILES)
 from . import email_intake
 email_intake.register_routes(app,user=user,csrf=csrf,data_path=DATA)
 from . import gmail_auto

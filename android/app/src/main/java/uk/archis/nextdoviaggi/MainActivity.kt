@@ -75,6 +75,8 @@ class MainActivity : ComponentActivity() {
     private var privateEditor by mutableStateOf<JSONObject?>(null)
     private var showCreateMenu by mutableStateOf(false)
     private var workCreateKind by mutableStateOf<String?>(null)
+    private var workEdit by mutableStateOf<JSONObject?>(null)
+    private var workCompleted by mutableStateOf<List<WorkItem>?>(null)
     private var privateProblem by mutableStateOf("")
     private var privateAlertsEnabled by mutableStateOf(false)
     private var openPersonalNotice by mutableStateOf(false)
@@ -416,7 +418,7 @@ class MainActivity : ComponentActivity() {
         authenticating = false
         pending?.cancel()
         locked = true; busy = false; connection = null; session = ""; trips = emptyList();travelAuthState=TravelAuthState.PIN_REQUIRED
-        personalAppearance=null;appearanceError="";privateAgenda=null;privateSection="";privateProblem="";privateEditor=null;showCreateMenu=false;workCreateKind=null
+        personalAppearance=null;appearanceError="";privateAgenda=null;privateSection="";privateProblem="";privateEditor=null;showCreateMenu=false;workCreateKind=null;workEdit=null;workCompleted=null
         workConnection=null;workAgenda=null;workDetail=null;workError="";workBusy=false
         editor = null; current = null; offlineMeta = null; offline = false; pendingExpenses=emptyList();queueProblem=""; closePdf(); error = ""
         section = "Home"; area=NextDoArea.HOME;workFilter="all";updateCaptureProtection()
@@ -772,7 +774,7 @@ class MainActivity : ComponentActivity() {
                 val value=withContext(Dispatchers.IO){run()}
                 if(started==epoch&&!locked)done(value)
             } catch(e:CancellationException){throw e}
-            catch(e:Exception){if(started==epoch&&!locked){workAgenda=null;workDetail=null;workError=e.message?.take(200)?:"Connessione professionale non riuscita"}}
+            catch(e:Exception){if(started==epoch&&!locked){workAgenda=null;workCompleted=null;workDetail=null;workError=e.message?.take(200)?:"Connessione professionale non riuscita"}}
             finally{if(started==epoch)workBusy=false}
         }
     }
@@ -786,6 +788,31 @@ class MainActivity : ComponentActivity() {
     private fun refreshWork(){
         val cfg=workConnection?:return
         workTask({WorkApi(cfg.getString("url")).agenda(cfg.getString("token"))}){workAgenda=it}
+    }
+    private fun refreshWorkCompleted(){
+        val cfg=workConnection?:return
+        workTask({WorkApi(cfg.getString("url")).agenda(cfg.getString("token"),completed=true).items}){workCompleted=it}
+    }
+    private fun changeWork(change:(WorkApi,String)->Unit){
+        val cfg=workConnection?:return
+        val reloadArchive=workCompleted!=null
+        workTask({
+            val api=WorkApi(cfg.getString("url"))
+            val token=cfg.getString("token")
+            change(api,token)
+            try {
+                api.agenda(token) to if(reloadArchive) api.agenda(token,completed=true).items else null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        }){result->
+            workEdit=null;workDetail=null
+            workAgenda=result?.first;workCompleted=result?.second
+            if(result==null)workError="Modifica salvata. Aggiorna per ricaricare l’agenda."
+            WorkAlerts.kick(this)
+        }
     }
     private fun createWork(body:JSONObject){
         val cfg=workConnection?:return
@@ -837,11 +864,11 @@ class MainActivity : ComponentActivity() {
             val revoked=try{WorkApi(cfg.getString("url")).revoke(cfg.getString("token"));true}catch(_:Exception){false}
             vault.remove("work_connection")
             revoked
-        }){revoked->workConnection=null;workAgenda=null;workDetail=null;refreshAlertStatus();workError=if(revoked)"" else "Dati locali rimossi. Revoca il dispositivo anche dal web."}
+        }){revoked->workConnection=null;workAgenda=null;workCompleted=null;workDetail=null;refreshAlertStatus();workError=if(revoked)"" else "Dati locali rimossi. Revoca il dispositivo anche dal web."}
     }
     private fun openArea(next:NextDoArea) {
         if(locked || busy) return
-        privateEditor=null;showCreateMenu=false;workCreateKind=null
+        privateEditor=null;showCreateMenu=false;workCreateKind=null;workEdit=null;workCompleted=null
         closePdf(); current=null; editor=null; offline=false; section="Home"; error=""
         area=next
         if(next!=NextDoArea.PERSONAL)privateSection=""
@@ -913,7 +940,14 @@ class MainActivity : ComponentActivity() {
         }
         val t = current
         BackHandler(enabled=!locked&&(t!=null||area!=NextDoArea.HOME||pdf!=null)){backArea()}
-        if(!locked && (area==NextDoArea.WORK||area==NextDoArea.HOME)) workDetail?.let { detail -> WorkDetailDialog(detail,workBusy,{d->navigate(detail,d)},{action->reviewWork(detail,action)}){workDetail=null} }
+        if(!locked && (area==NextDoArea.WORK||area==NextDoArea.HOME)) workDetail?.let { detail ->
+            WorkDetailDialog(detail,workBusy,{directions->navigate(detail,directions)},{action->reviewWork(detail,action)},
+                {workEdit=detail;workDetail=null;workError=""},
+                {action,courseId->changeWork { api,token->api.action(token,detail.getLong("id"),detail.str("revision"),action,courseId) }}){workDetail=null}
+        }
+        if(!locked)workEdit?.let { detail ->
+            WorkEditDialog(detail,workBusy,workError,{body->changeWork { api,token->api.edit(token,detail.getLong("id"),body) }}){workEdit=null;workError=""}
+        }
         if(!locked && session.isNotBlank()) privateEditor?.let { item ->
             PrivateItemEditor(item,personalAppearance,!busy,error,::savePrivateItem,::deletePrivateItem,::snoozePrivateItem){privateEditor=null;error=""}
         }
@@ -1034,7 +1068,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     area==NextDoArea.TRIPS -> ConnectionScreen()
-                    area==NextDoArea.WORK -> WorkScreen(workConnection!=null,workAgenda,workBusy,workError,connection?.str("url").orEmpty(),{url,code->pairWork(url,code)},{refreshWork()},{id->loadWorkDetail(id)},{disconnectWork()},{id,rev->ackWork(id,rev)},workFilter)
+                    area==NextDoArea.WORK -> WorkScreen(workConnection!=null,workAgenda,workBusy,workError,connection?.str("url").orEmpty(),{url,code->pairWork(url,code)},{refreshWork()},{id->loadWorkDetail(id)},{disconnectWork()},{id,rev->ackWork(id,rev)},workFilter,workCompleted,::refreshWorkCompleted)
                     area==NextDoArea.PERSONAL -> {
                         if(privateSection.isBlank())PersonalLanding(
                             !busy,personalAppearance,session.isNotBlank()&&personalAppearance!=null,appearanceError,
