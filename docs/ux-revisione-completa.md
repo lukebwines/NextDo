@@ -55,3 +55,6 @@ Tipo autonomo `note` nella tabella personale già esistente, senza nuova migrazi
 
 ## Sesta tranche – note professionali Android
 Lettura esplicita compatibile con i client precedenti, ricerca per titolo e descrizione, creazione e modifica con autorizzazione del dispositivo. Le nuove note Android sono senza scadenza; quelle Web preesistenti conservano i dati originari. Separazione dalle metriche operative e dal calendario. Test API aggiuntivo; nessuna modifica alle notifiche push.
+
+## Settima tranche – storico notifiche Android
+Registro locale cifrato di invii a NotificationManager, distinto per area e consultabile in Impostazioni dopo sblocco. Solo data e categoria; nessun titolo, descrizione, identificativo o token. Massimo 200 eventi per area negli ultimi 30 giorni; cancellazione quando si disabilita o sostituisce l'associazione avvisi. Nessuna attestazione di consegna o visualizzazione; esclusi gli allarmi di prova. Compilazione e verifiche da eseguire.

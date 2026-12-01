@@ -80,7 +80,7 @@ internal object WorkAlerts {
         manager(c).activeNotifications.filter{it.tag?.startsWith(tag)==true}.forEach{manager(c).cancel(it.tag,it.id)}
     }
     private fun clear(c:Context){
-        vault(c).remove("config");vault(c).remove("state")
+        vault(c).remove("config");vault(c).remove("state");AlertHistory.clear(c,"work")
         nextAlarm(c,null);cancelNotices(c)
     }
     fun disable(c:Context){
@@ -172,6 +172,7 @@ internal object WorkAlerts {
             if(loud&&o.screen&&CriticalAlarm.fullScreenAllowed(c))b.setFullScreenIntent(open,true)
         }
         manager(c).notify(tag+key,id,b.build())
+        if(manager(c).getNotificationChannel(channel)?.importance!=NotificationManager.IMPORTANCE_NONE)AlertHistory.record(c,"work",priority)
     }
     fun acknowledge(c:Context,key:String){
         if(!keyPattern.matches(key))return

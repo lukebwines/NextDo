@@ -34,7 +34,7 @@ internal object PrivateAlerts {
         kick(c)
     }
     fun disable(c:Context){
-        synchronized(lock){vault(c).remove("private_config");vault(c).remove("private_marks");vault(c).remove(localCache);c.getSystemService(NotificationManager::class.java).cancel(tag,7101)}
+        synchronized(lock){vault(c).remove("private_config");vault(c).remove("private_marks");vault(c).remove(localCache);AlertHistory.clear(c,"personal");c.getSystemService(NotificationManager::class.java).cancel(tag,7101)}
         WorkManager.getInstance(c).cancelUniqueWork(periodic);WorkManager.getInstance(c).cancelUniqueWork(nowWork);WorkManager.getInstance(c).cancelUniqueWork(localWork)
     }
     fun kick(c:Context){
@@ -53,7 +53,9 @@ internal object PrivateAlerts {
             .setContentTitle("NextDo · Promemoria personale").setContentText("Hai impegni personali da consultare.")
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setCategory(NotificationCompat.CATEGORY_REMINDER)
             .setContentIntent(open).addAction(0,"Apri e gestisci",open).setAutoCancel(true).build()
-        c.getSystemService(NotificationManager::class.java).notify(tag,7101,notice)
+        val manager=c.getSystemService(NotificationManager::class.java)
+        manager.notify(tag,7101,notice)
+        if(manager.getNotificationChannel(channel)?.importance!=NotificationManager.IMPORTANCE_NONE)AlertHistory.record(c,"personal","normal")
     }
     private fun plan(c:Context,rows:List<JSONObject>,replace:Boolean){
         val next=rows.minOfOrNull{it.optLong("at")}?:run{

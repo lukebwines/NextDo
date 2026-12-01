@@ -1335,6 +1335,26 @@ class MainActivity : ComponentActivity() {
             Text(if(workConnection!=null)"Professionale: associato" else "Professionale: non associato",color=Muted,fontSize=12.sp)
             Action("Gestisci agenda professionale",!busy){openArea(NextDoArea.WORK)}
         }
+        var showHistory by remember{mutableStateOf(false)}
+        var historyArea by remember{mutableStateOf("work")}
+        TravelCard("Storico notifiche di questo dispositivo","Invii registrati localmente, senza titoli, descrizioni o identificativi degli impegni.") {
+            Action("Storico professionale",!busy&&workConnection!=null){historyArea="work";showHistory=true}
+            Action("Storico personale",!busy&&session.isNotBlank()){historyArea="personal";showHistory=true}
+            Text("Ultimi 30 giorni, massimo 200 eventi per area. Non certifica la visualizzazione o l’ascolto.",color=Muted,fontSize=12.sp)
+        }
+        if(showHistory&&((historyArea=="work"&&workConnection!=null)||(historyArea=="personal"&&session.isNotBlank()))) {
+            val rows=remember(historyArea,showHistory){AlertHistory.entries(this,historyArea)}
+            AlertDialog(onDismissRequest={showHistory=false},title={Text(if(historyArea=="work")"Storico professionale" else "Storico personale")},text={
+                Column(Modifier.heightIn(max=400.dp).verticalScroll(rememberScrollState())){
+                    if(rows.isEmpty())Text("Nessuna notifica registrata.")
+                    for(row in rows){
+                        Text(java.time.Instant.ofEpochSecond(row.at).atZone(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")))
+                        Text(when(row.priority){"critical"->"Allarme critico";"high"->"Priorità alta";"low"->"Silenziosa";else->"Promemoria"},color=Muted,fontSize=12.sp)
+                        HorizontalDivider()
+                    }
+                }
+            },confirmButton={TextButton(onClick={showHistory=false}){Text("Chiudi")}})
+        }
         TravelCard("Notifiche professionali","Avvisi generici, senza titoli o descrizioni. I promemoria funzionano anche con l’app chiusa, nei limiti di Android.") {
             if(workError.isNotBlank())Text(workError,color=Sand,fontSize=12.sp)
             Text(if(alertPermission)"Autorizzazione Android concessa" else "Autorizzazione Android mancante",color=Muted)
