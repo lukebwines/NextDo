@@ -121,6 +121,18 @@ def register(app,conn,web_owner,mobile_owner,data_path):
   def edit(item_id:int,req:Request,b:dict):
    identity=authorize(req,True)
    with conn() as c:return update(c,owner_id(c,identity),item_id,b)
+  @app.post(prefix+"/items/{item_id}/reschedule")
+  def reschedule(item_id:int,req:Request,b:dict):
+   identity=authorize(req,True)
+   if set(b)!={'due_at','expected_due'} or not isinstance(b['due_at'],str) or not b['due_at']:fail('Data o richiesta non valida')
+   with conn() as c:
+    c.execute('BEGIN IMMEDIATE')
+    uid=owner_id(c,identity)
+    old=c.execute("SELECT due_at,status FROM private_items WHERE owner_id=? AND id=?",(uid,item_id)).fetchone()
+    if not old:fail("Elemento non trovato",404)
+    if old['status']=='done':fail('Riaprire l’impegno prima di riprogrammarlo',409)
+    if old['due_at']!=b['expected_due']:fail('Data modificata: ricaricare il calendario',409)
+    return update(c,uid,item_id,{'due_at':b['due_at']})
   @app.post(prefix+"/items/{item_id}/snooze")
   def postpone(item_id:int,req:Request,b:dict):
    identity=authorize(req,True)

@@ -132,12 +132,13 @@ function render(){
  const toolbar=el('div',{class:'appbar'});
  const search=el('form',{class:'global-search'},[ico('search'),input('global-search','Cerca attività e note...',S.searchTerm)]);
  search.addEventListener('submit',e=>{e.preventDefault();S.searchTerm=search.querySelector('input').value;changeView('tasks')});
+ toolbar.append(el('button',{type:'button',class:'btn primary universal-create','aria-label':'Crea impegno',onclick:quickCreateMenu},[ico('plus'),' Crea']));
  toolbar.append(search,el('button',{type:'button',class:'iconbutton','aria-label':'Aggiorna dati',title:'Aggiorna dati',onclick:async()=>{try{await refresh();render();msg('Dati aggiornati')}catch(e){msg(e.message,true)}}},[ico('refresh')]),el('button',{type:'button',class:'iconbutton',title:'Notifiche',onclick:()=>settingsOpen('notifications')},[ico('bell')]),el('button',{type:'button',class:'iconbutton',title:'Profilo e impostazioni',onclick:()=>settingsOpen('general')},[ico('user')]));
  toolbar.append(S.assistantUrl?el('a',{class:'btn small',href:S.assistantUrl,target:'_blank',rel:'noopener noreferrer',text:'ChatGPT Work',title:'Apri la conversazione configurata'}):btn('ChatGPT Work',()=>settingsOpen('general'),'small'));
  main.append(toolbar);
  const titles={dashboard:'Centro operativo',agenda:'Agenda', 'project-progress':'Avanzamenti e cronoprogrammi',mine:'I miei impegni di lavoro',tasks:'Attività e scadenze',appointments:'Appuntamenti',projects:'Progetti',notes:'Note',calendar:'Calendario',courses:'Corsi di Studio',groups:'Gruppi',archive:'Archivio',personal:'Area personale',settings:'Impostazioni'};
  const sectionSubtitle=S.view==='dashboard'?new Date().toLocaleDateString('it-IT',{weekday:'long',day:'numeric',month:'long',year:'numeric'}):S.view==='agenda'&&S.dayFilter?'Impegni del '+fmt(S.dayFilter):'';
- const header=el('div',{class:'top'},[el('div',{},[node('h1','',titles[S.view]),...(sectionSubtitle?[node('div','sub',sectionSubtitle)]:[])]),el('div',{class:'top-actions'},[themeButton(),...(['personal','settings','dashboard','project-progress'].includes(S.view)?[]:[btn('+ Nuova',()=>taskForm(null,S.view==='appointments'?'appointment':S.view==='notes'?'note':'task'),'primary')])])]);
+ const header=el('div',{class:'top'},[el('div',{},[node('h1','',titles[S.view]),...(sectionSubtitle?[node('div','sub',sectionSubtitle)]:[])]),el('div',{class:'top-actions'},[themeButton(),...(['personal','settings','dashboard','project-progress'].includes(S.view)?[]:[btn('+ Nuova',()=>workCreate(S.view==='appointments'?'appointment':S.view==='notes'?'note':'task',S.view==='agenda'?S.dayFilter:S.view==='calendar'?S.calendarState?.day||'':''),'primary')])])]);
  main.append(header);
  if(S.view==='dashboard')dashboard(main);else if(S.view==='archive')NextDoArchive.render(main);else if(['tasks','appointments','notes','mine','agenda'].includes(S.view))taskList(main,S.view);else if(S.view==='projects')NextDoWorkspace.projectView(main);else if(S.view==='project-progress'){main.append(btn('← Torna ai progetti',()=>changeView('projects'),'small'));const progress=el('div',{class:'project-progress-page'});NextDoProgress.dashboard(progress);if(!progress.children.length)progress.append(node('div','empty','Nessun progetto in evidenza o attività assegnata'));main.append(progress)}else if(S.view==='calendar')calendar(main);else if(S.view==='courses')coursesView(main);else if(S.view==='groups')groupsView(main);else if(S.view==='personal')NextDoPersonal.render(main);else settings(main);
 }
@@ -152,7 +153,7 @@ function reviewChoice(t){
  }
  box.append(el('div',{class:'actions'},[...(t.can_confirm_review?[btn('Conferma',()=>apply('confirm'),'primary')]:[]),...(t.can_complete_review?[btn('Conferma e completa',()=>apply('complete'),'primary')]:[]),btn('Annulla',()=>back.remove(),'small')]));
 }
-function taskrow(t){const row=el('div',{class:'rowtask'});const cb=el('input',{type:'checkbox',checked:t.status==='done',title:t.status==='review'?'Conferma o completa':'Completa attività'});cb.disabled=t.status==='review'?!t.can_confirm_review:t.can_complete===false;cb.addEventListener('change',async()=>{if(t.status==='review'){cb.checked=false;reviewChoice(t);return}try{if(t.completion_mode==='per_course'&&t.courses.length){taskForm(t);cb.checked=t.status==='done';return}await api(`/tasks/${t.id}/toggle`,{method:'POST'});await refresh();render()}catch(e){msg(e.message,true)}});const main=el('div',{class:'taskmain'},[el('button',{type:'button',class:'tasktitle task-open',onclick:()=>taskForm(t)},[t.title]),el('div',{},[node('span','muted',fmt(t.due_at)+' · '),...(t.kind==='appointment'?[tag('Appuntamento')]:t.kind==='task'?[tag('Scadenza')]:[]),...(t.status==='review'?[tag('Da verificare','high')]:[]),tag(priority[t.priority],t.priority),...t.courses.slice(0,3).map(c=>tag(c.code)),...(t.labels||[]).slice(0,2).map(x=>tag(x))])]);const edit=btn('Apri',()=>taskForm(t),'small');row.append(cb,main,edit,...(['task','appointment'].includes(t.kind)?[workAckButton(t)]:[]));return row}
+function taskrow(t){const row=el('div',{class:'rowtask'});const cb=el('input',{type:'checkbox',checked:t.status==='done',title:t.status==='review'?'Conferma o completa':'Completa attività'});cb.disabled=t.status==='review'?!t.can_confirm_review:t.can_complete===false;cb.addEventListener('change',async()=>{if(t.status==='review'){cb.checked=false;reviewChoice(t);return}try{if(t.completion_mode==='per_course'&&t.courses.length){taskForm(t);cb.checked=t.status==='done';return}await api(`/tasks/${t.id}/toggle`,{method:'POST'});await refresh();render()}catch(e){msg(e.message,true)}});const main=el('div',{class:'taskmain'},[el('button',{type:'button',class:'tasktitle task-open',onclick:()=>taskForm(t)},[t.title]),el('div',{},[node('span','muted',fmt(t.due_at)+' · '),...(t.kind==='appointment'?[tag('Appuntamento')]:t.kind==='task'?[tag('Scadenza')]:[]),...(t.status==='review'?[tag('Da verificare','high')]:[]),tag(priority[t.priority],t.priority),...t.courses.slice(0,3).map(c=>tag(c.code)),...(t.labels||[]).slice(0,2).map(x=>tag(x))])]);const edit=btn('Apri',()=>taskForm(t),'small');row.append(cb,main,edit,...(t.can_edit===true&&t.status!=='done'?[btn('Riprogramma',()=>workReschedule(t),'small schedule-row-action')]:[]),...(['task','appointment'].includes(t.kind)?[workAckButton(t)]:[]));return row}
 function dashboardRow(t){
  const d=dueDay(t),past=!!d&&d<today(),appointment=t.kind==='appointment';
  const cls=past?'overdue':t.status==='review'?'review':appointment?'appointment':'deadline';
@@ -167,7 +168,7 @@ function dashboardRow(t){
  node('span','dash-due',when),node('strong','dash-task-name',t.title),
  el('span',{class:'dash-task-meta'},[tag(appointment?'Appuntamento':'Attività / scadenza',appointment?'normal':''),...(t.status==='review'?[tag('Da verificare','high')]:[]),...(past?[tag('Trascorsa','critical')]:[]),...(['high','critical'].includes(t.priority)?[tag(priority[t.priority],t.priority)]:[]),...(t.labels||[]).slice(0,1).map(v=>tag(v,'label-tag'))])
  ]),ico('chevron')]);
- row.append(cb,info,workAckButton(t));return row
+ row.append(cb,info,...(t.can_edit===true&&t.status!=='done'?[el('button',{type:'button',class:'btn small schedule-row-action','aria-label':'Riprogramma '+t.title,title:'Riprogramma',onclick:()=>workReschedule(t)},[ico('calendar')])]:[]),workAckButton(t));return row
 }
 function dashboardPanel(title,icon,items,action,empty,cls=''){
  const panel=el('section',{class:'card bento-panel '+cls});
@@ -197,6 +198,52 @@ function miniCalendar(pending){
  card.append(grid,el('div',{class:'calendar-legend'},[['appointment','Appuntamento'],['deadline','Scadenza'],['review','Da verificare']].map(([cls,name])=>el('span',{},[el('i',{class:'mini-dot '+cls}),name]))),
  el('div',{class:'calendar-footer'},[btn('Oggi',()=>{S.month=new Date();render()},'small'),btn('Apri calendario →',()=>changeView('calendar'),'textlink')]));
  return card
+}
+function workCreate(kind,day=''){
+ taskForm(null,kind,day?{due_at:day}:null,{quick:true});
+}
+function quickCreateMenu(){
+ if(document.querySelector('.modalback'))return;
+ const isPersonal=S.view==='personal';
+ if(isPersonal&&NextDoPersonal.isBusy())return;
+ if(!nextDoConfirmBack())return;
+ const {box,back}=modal(isPersonal?'Crea impegno · Area Personale':'Crea impegno · Area Professionale');
+ const day=isPersonal?NextDoPersonal.creationDay():S.view==='calendar'?S.calendarState?.day||'':S.view==='agenda'?S.dayFilter:'';
+ if(day)box.append(node('p','sub','Data selezionata: '+fmt(day)));
+ const options=isPersonal?[['deadline','Nuova scadenza personale'],['appointment','Nuovo appuntamento personale'],['task','Nuova attività o promemoria']]:[['task','Nuova scadenza / attività'],['appointment','Nuovo appuntamento'],['note','Nuova nota']];
+ box.append(el('div',{class:'calendar-create-actions'},options.map(([kind,label])=>btn(label,()=>{back.remove();if(isPersonal)NextDoPersonal.openCreate(kind,day);else workCreate(kind,day)},kind==='task'||kind==='deadline'?'primary':''))),btn('Annulla',()=>back.remove(),'small'));
+}
+function quickReschedule(item,initialDay,personal,save,onSaved,onError){
+ const {box,back}=modal('Riprogramma · '+(personal?'Area Personale':'Area Professionale'));
+ if(personal)back.setAttribute('data-personal-modal','');
+ const original=item.due_at||'',dateOnly=/^\d{4}-\d{2}-\d{2}$/.test(original);
+ const old=personal||dateOnly?original:dtLocal(original);
+ const day=input('reschedule-day','',initialDay||old.slice(0,10)||today(),'date');
+ const clock=input('reschedule-time','',old.slice(11,16),'time');
+ day.required=true;
+ const setDay=value=>{day.value=value;nextDoDirtyModals.add(back)};
+ const nextMonday=()=>{const d=new Date();return dayOffset((8-d.getDay())%7||7)};
+ const shortcuts=el('div',{class:'toolbar schedule-shortcuts'},[
+  btn('Oggi',()=>setDay(today()),'small'),btn('Domani',()=>setDay(dayOffset(1)),'small'),btn('Prossimo lunedì',()=>setDay(nextMonday()),'small')
+ ]);
+ const form=el('form',{class:'formgrid'});
+ const submit=el('button',{type:'submit',class:'btn primary',text:'Salva nuova data'});
+ form.append(field('Nuova data',day),field('Ora (facoltativa)',clock),el('div',{class:'full'},[shortcuts]),el('div',{class:'actions full'},[btn('Annulla',()=>back.remove()),submit]));
+ box.append(node('strong','',item.title),node('p','sub','Data attuale: '+fmt(item.due_at)),node('p','sub','Cambia la scadenza o l’appuntamento, non soltanto il promemoria. Lo stato e gli altri dati restano invariati.'),form);
+ let saving=false;
+ form.addEventListener('submit',async e=>{
+  e.preventDefault();if(saving||!back.isConnected||!day.value)return;
+  let due=day.value;
+  if(clock.value){const raw=day.value+'T'+clock.value+':00';due=personal?raw:new Date(raw).toISOString()}
+  saving=true;submit.disabled=true;
+  try{await save(due);back.remove();await onSaved();msg('Impegno riprogrammato')}
+  catch(e){if(onError)onError(e);else msg(e.message,true)}
+  finally{saving=false;submit.disabled=false}
+ });
+}
+function workReschedule(item,day=''){
+ if(item.can_edit!==true||item.status==='done')return;
+ quickReschedule(item,day,false,due=>api('/tasks/'+item.id+'/reschedule',{method:'POST',body:JSON.stringify({due_at:due,revision:item.work_revision})}),async()=>{await refresh();render()});
 }
 function dashboard(main){
  const createActions=el('div',{class:'dashboard-create',role:'group','aria-label':'Crea in area professionale'});
@@ -430,8 +477,16 @@ function taskForm(t=null,kind='task',suggestion=null,preferences={}){
  const picker=NextDoFileUI.picker(box,preferences.files||[],message=>msg(message,true));
  attachments.append(existing);if(!t||t.can_edit!==false)attachments.append(picker.element,node('p','sub','I nuovi file vengono caricati quando premi Salva. Puoi trascinarli in qualsiasi punto della scheda.'));
  form.append(attachments);
+ if(preferences.quick&&!editing){
+  const keep=new Set([title.parentElement,type.parentElement,due.parentElement,unknownWrap]);
+  const advanced=el('details',{class:'full quick-create-advanced'},[node('summary','','Descrizione, priorità, assegnazioni, allegati e altre opzioni')]);
+  const advancedGrid=el('div',{class:'formgrid'});
+  for(const child of [...form.children])if(!keep.has(child))advancedGrid.append(child);
+  advanced.append(advancedGrid);form.append(advanced);
+ }
  const actions=el('div',{class:'actions full'});
  actions.append(btn('Annulla',()=>back.remove()));
+ if(t&&t.can_edit===true&&t.status!=='done')actions.append(btn('Riprogramma',()=>{if(nextDoCanDismissModal(back)){back.remove();workReschedule(t)}},'small'));
  if(t&&canExportICS(t))actions.append(btn('Aggiungi al calendario · ICS',()=>calendarExportForm([t]),'small'));
  else if(t&&['task','appointment'].includes(t.kind))form.append(node('p','sub','Esportazione ICS disponibile dopo la conferma e il salvataggio di una data.'));
  if(t&&t.kind==='task'&&t.scope!=='project'&&['personal','cds','common'].includes(t.scope)&&t.can_edit!==false){
@@ -648,20 +703,85 @@ async function emailIntakeForm(){
 }
 
 function pasteForm(){const {box,back}=modal('Incolla nota e rileva scadenze');const txt=el('textarea',{class:'field',rows:'10',placeholder:'Incolla una comunicazione o una nota…'});box.append(field('Testo originale',txt));box.append(el('p',{class:'sub',text:'Il rilevamento è locale e non utilizza servizi di AI esterni. Le date e le priorità devono sempre essere confermate.'}),el('div',{class:'actions'},[btn('Annulla',()=>back.remove()),btn('Analizza testo',async()=>{try{const suggestion=await api('/extract',{method:'POST',body:JSON.stringify({text:txt.value})});if(suggestion.detected_dates.length>1)msg('Rilevate più date: verificare quelle aggiuntive nella descrizione.');suggestion.due_at=suggestion.detected_dates[0]?suggestion.detected_dates[0]+'T12:00:00':'';back.remove();taskForm(null,'task',suggestion)}catch(e){msg(e.message,true)}},'primary')]))}
-function calendar(main){
- const bar=el('div',{class:'toolbar calendar-toolbar'});
- const title=node('h2','',S.month.toLocaleDateString('it-IT',{month:'long',year:'numeric'}));
- bar.append(el('button',{type:'button',class:'btn','aria-label':'Mese precedente',onclick:()=>{monthShift(-1);render()}},['‹']),title,el('button',{type:'button',class:'btn','aria-label':'Mese successivo',onclick:()=>{monthShift(1);render()}},['›']),btn('Oggi',()=>{S.month=new Date();render()}),btn('Esporta ICS',()=>calendarExportForm(S.tasks.filter(t=>dueDay(t).startsWith(localDay(S.month).slice(0,7)))),'small'));
- main.append(bar);
- const grid=el('div',{class:'monthgrid full-calendar'});
- for(const name of ['Lun','Mar','Mer','Gio','Ven','Sab','Dom'])grid.append(node('div','day head',name));
- for(const d of monthDays(S.month)){
-  const key=localDay(d),events=S.tasks.filter(t=>dueDay(t)===key).sort(agendaOrder);
-  const cell=el('div',{class:'day '+(d.getMonth()!==S.month.getMonth()?'outside ':'')+(key===today()?'today':'')},[el('button',{type:'button',class:'calendar-day-number','aria-label':'Apri agenda del '+fmt(key),onclick:()=>agendaOpen('all',key)},[String(d.getDate())])]);
-  for(const t of events)cell.append(el('button',{type:'button',class:'item '+(t.status==='review'?'review':t.kind==='appointment'?'appointment':'deadline')+(t.status==='done'?' done':''),onclick:()=>taskForm(t),title:t.title},[(t.kind==='appointment'?'◷ ':'')+(t.status==='review'?'[Da verificare] ':'')+t.title]));
-  grid.append(cell)
+function calendarState(day=today()){return {day,view:'month',kind:'all',status:'all',course:''}}
+function interactiveCalendar(panel,state,options){
+ const weekday=['Lun','Mar','Mer','Gio','Ven','Sab','Dom'];
+ const kinds=options.kinds,kindLabels=Object.fromEntries(kinds.map(([k,label])=>[k,label.replace(/^Nuov[ao] /,'')]));
+ let dragging=null;
+ function shiftDay(day,n){const d=new Date(day+'T12:00:00');d.setDate(d.getDate()+n);return localDay(d)}
+ function selectDay(day){state.day=day;options.onDay?.(day);draw()}
+ function shift(n){
+  const d=new Date(state.day+'T12:00:00');
+  if(state.view==='month'){d.setDate(1);d.setMonth(d.getMonth()+n);selectDay(localDay(d))}
+  else selectDay(shiftDay(state.day,n*(state.view==='week'?7:1)));
  }
- main.append(grid)
+ function draw(){
+  dragging=null;
+  const anchor=new Date(state.day+'T12:00:00'),month=new Date(anchor.getFullYear(),anchor.getMonth(),1);
+  const monday=shiftDay(state.day,-((anchor.getDay()+6)%7));
+  const days=state.view==='month'?monthDays(month).map(localDay):state.view==='week'?Array.from({length:7},(_,i)=>shiftDay(monday,i)):[state.day];
+  const visible=options.items.filter(x=>(state.kind==='all'||x.kind===state.kind)&&(state.status==='all'||(state.status==='open'?x.status!=='done':x.status===state.status))&&(!state.course||x.courses?.some(c=>String(c.id)===state.course)));
+  const byDay=day=>visible.filter(x=>options.day(x)===day).sort(agendaOrder);
+  const matching=byDay(state.day);
+  const heading=state.view==='month'?month.toLocaleDateString('it-IT',{month:'long',year:'numeric'}):state.view==='week'?fmt(monday)+' – '+fmt(shiftDay(monday,6)):anchor.toLocaleDateString('it-IT',{dateStyle:'full'});
+  const view=select('calendar-view',[['month','Mese'],['week','Settimana'],['day','Giorno']],state.view);
+  view.setAttribute('aria-label','Vista calendario');view.addEventListener('change',()=>{state.view=view.value;draw()});
+  const kind=select('calendar-kind',[['all','Tutte le tipologie'],...kinds.map(([k])=>[k,kindLabels[k]])],state.kind);
+  kind.setAttribute('aria-label','Tipologia calendario');kind.addEventListener('change',()=>{state.kind=kind.value;draw()});
+  const status=select('calendar-status',[['all','Tutti gli stati'],['open','Aperti'],['review','Da verificare'],['done','Completati']],state.status);
+  status.setAttribute('aria-label','Stato calendario');status.addEventListener('change',()=>{state.status=status.value;draw()});
+  const jump=input('calendar-date','',state.day,'date');jump.setAttribute('aria-label','Vai alla data');
+  jump.addEventListener('change',()=>{if(jump.value)selectDay(jump.value)});
+  const filters=el('div',{class:'toolbar calendar-filters'},[view,kind,status,jump]);
+  if(options.courses){
+   const course=select('calendar-course',[['','Tutti i CdS'],...options.courses.map(c=>[String(c.id),c.code+' — '+c.name])],state.course);
+   course.setAttribute('aria-label','CdS calendario');course.addEventListener('change',()=>{state.course=course.value;draw()});filters.append(course);
+  }
+  const header=el('div',{class:'toolbar calendar-toolbar'},[
+   el('button',{type:'button',class:'btn','aria-label':'Periodo precedente',onclick:()=>shift(-1)},['‹']),node('h2','calendar-heading',heading),
+   el('button',{type:'button',class:'btn','aria-label':'Periodo successivo',onclick:()=>shift(1)},['›']),btn('Oggi',()=>selectDay(today()),'small'),
+   ...(options.export?[btn('Esporta ICS',()=>options.export(visible.filter(t=>state.view==='month'?options.day(t).startsWith(localDay(month).slice(0,7)):days.includes(options.day(t)))),'small')]:[])
+  ]);
+  const grid=el('div',{class:'monthgrid full-calendar interactive-calendar-grid'});
+  if(state.view!=='day'){
+   for(const name of weekday)grid.append(node('div','day head',name));
+   for(const day of days){
+    const d=new Date(day+'T12:00:00'),events=byDay(day);
+    const cell=el('div',{class:'day '+(d.getMonth()!==month.getMonth()?'outside ':'')+(day===today()?'today ':'')+(day===state.day?'selected-day ':'')});
+    cell.append(el('button',{type:'button',class:'calendar-day-number','aria-pressed':String(day===state.day),'aria-label':'Seleziona '+fmt(day)+' · '+events.length+' impegni',onclick:()=>selectDay(day)},[String(d.getDate())]),node('span','calendar-day-count',events.length?String(events.length):''));
+    for(const t of events){
+     const event=el('button',{type:'button',class:'item '+(t.status==='review'?'review':t.kind==='appointment'?'appointment':t.kind==='note'?'note':'deadline')+(t.status==='done'?' done':''),onclick:()=>options.edit(t),title:t.title},[t.title]);
+     if(options.canMove(t)){
+      event.draggable=true;
+      event.addEventListener('dragstart',e=>{dragging=t;e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain','nextdo-calendar')});
+      event.addEventListener('dragend',()=>{dragging=null;panel.querySelectorAll('.calendar-drop').forEach(x=>x.classList.remove('calendar-drop'))});
+     }
+     cell.append(event);
+    }
+    cell.addEventListener('dragover',e=>{if(dragging&&options.day(dragging)!==day){e.preventDefault();e.dataTransfer.dropEffect='move';cell.classList.add('calendar-drop')}});
+    cell.addEventListener('dragleave',e=>{if(!cell.contains(e.relatedTarget))cell.classList.remove('calendar-drop')});
+    cell.addEventListener('drop',e=>{if(!dragging)return;e.preventDefault();cell.classList.remove('calendar-drop');const t=dragging;dragging=null;if(options.day(t)!==day)options.move(t,day)});
+    grid.append(cell);
+   }
+  }
+  const details=el('section',{class:'card calendar-day-detail'},[node('h2','','Impegni del '+fmt(state.day)),el('div',{class:'calendar-create-actions'},kinds.map(([k,label])=>btn(label,()=>options.create(k,state.day),k===kinds[0][0]?'primary':'')))]);
+  if(options.openAgenda)details.append(btn('Apri agenda del giorno',()=>options.openAgenda(state.day),'small'));
+  if(!matching.length)details.append(node('p','sub','Nessun impegno corrispondente per questa giornata.'));
+  for(const t of matching){
+   details.append(el('div',{class:'calendar-event-row'},[el('button',{type:'button',class:'task-open calendar-event-title',onclick:()=>options.edit(t)},[node('strong','',t.title),node('span','sub',fmt(t.due_at)+' · '+kindLabels[t.kind]+(t.status==='done'?' · Completato':t.status==='review'?' · Da verificare':''))]),...(options.canMove(t)?[btn('Riprogramma',()=>options.move(t),'small')]:[])]));
+  }
+  panel.replaceChildren(header,filters,...(state.view==='day'?[]:[grid]),details);
+ }
+ draw();
+}
+function calendar(main){
+ if(!S.calendarState)S.calendarState=calendarState(S.month.getMonth()===new Date().getMonth()&&S.month.getFullYear()===new Date().getFullYear()?today():localDay(S.month));
+ const panel=el('section',{class:'interactive-calendar'});main.append(panel);
+ interactiveCalendar(panel,S.calendarState,{
+  items:S.tasks,kinds:[['task','Nuova scadenza / attività'],['appointment','Nuovo appuntamento'],['note','Nuova nota']],courses:S.courses,day:dueDay,
+  create:workCreate,edit:taskForm,canMove:t=>t.can_edit===true&&t.status!=='done',move:workReschedule,export:calendarExportForm,openAgenda:day=>agendaOpen('all',day),
+  onDay:day=>{const d=new Date(day+'T12:00:00');S.month=new Date(d.getFullYear(),d.getMonth(),1)}
+ });
 }
 function coursesView(main){const card=el('section',{class:'card'});card.append(node('h2','','Anagrafica CdS'));if(S.me.role==='admin'){card.append(btn('+ Aggiungi CdS',()=>courseForm(),'primary'),node('p','muted','Import CSV UTF-8 con intestazioni code,name. I codici devono rispettare il formato M seguito da 2–3 caratteri alfanumerici.'));const upload=el('input',{type:'file',accept:'.csv',class:'field'});card.append(upload,btn('Importa CSV',async()=>{if(!upload.files[0])return;const form=new FormData();form.append('file',upload.files[0]);try{const r=await api('/courses/import',{method:'POST',body:form});msg(`Importate ${r.imported} righe; righe scartate: ${r.rejected_lines.join(', ')||'nessuna'}`);await refresh();render()}catch(e){msg(e.message,true)}},'small'))}card.append(node('p','sub','L’elenco ufficiale non è precaricato: inserire o importare solo codici e denominazioni verificati.'));for(const c of S.courses){card.append(el('div',{class:'rowtask'},[node('div','taskmain',c.code+' — '+c.name+(c.active?'':' (non attivo)')),tag(S.tasks.filter(t=>t.courses.some(x=>x.id===c.id)&&t.status!=='done').length+' attività'),...(S.me.role==='admin'?[btn('Modifica',()=>courseForm(c),'small'),NextDoWorkspace.courseAdminButton(c)]:[])]))}main.append(card)}
 function courseForm(c){const {box,back}=modal(c?'Modifica CdS':'Nuovo CdS');const form=el('form',{class:'formgrid'}),code=input('code','Es. M...',c?.code||''),name=input('name','Denominazione ufficiale',c?.name||''),active=el('input',{type:'checkbox',checked:c?.active??true});form.append(field('Codice CdS',code),field('Denominazione',name),el('label',{class:'full'},[active,' Attivo']));form.append(el('div',{class:'actions full'},[btn('Annulla',()=>back.remove()),el('button',{type:'submit',class:'btn primary',text:'Salva'})]));form.addEventListener('submit',async e=>{e.preventDefault();try{await api('/courses'+(c?'/'+c.id:''),{method:c?'PUT':'POST',body:JSON.stringify({code:code.value,name:name.value,active:active.checked})});back.remove();await refresh();render()}catch(e){msg(e.message,true)}});box.append(form)}

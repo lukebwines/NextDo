@@ -508,6 +508,35 @@ def task_update(tid:int,b:TaskIn,req:Request):
    c.execute('INSERT INTO task_progress(task_id,actor_id,old_status,new_status,note) VALUES(?,?,?,?,?)',(tid,u['id'],t['status'],b.status,'Conferma e completamento manuale' if t['status']=='review' and b.status=='done' else ''))
   record(c,u['id'],'update','task',tid)
  return {'ok':True}
+class TaskReschedule(BaseModel, extra='forbid'):
+ due_at:str=Field(min_length=10,max_length=32)
+ revision:str=Field(min_length=1,max_length=128)
+
+@app.post('/api/tasks/{tid}/reschedule')
+def task_reschedule(tid:int,b:TaskReschedule,req:Request):
+ u=user(req);csrf(req)
+ with conn() as c:
+  c.execute('BEGIN IMMEDIATE')
+  t=c.execute('SELECT * FROM tasks WHERE id=?',(tid,)).fetchone()
+  if not t:err(404,'Attività non trovata')
+  if not can_edit(c,u,t):err()
+  if t['status']=='done':err(409,'Riaprire l’impegno prima di riprogrammarlo')
+  if b.revision!=work_mobile.revision(t):err(409,'Voce modificata: ricaricare il calendario')
+  def instant(value):
+   d=datetime.fromisoformat(value.replace('Z','+00:00'))
+   return (d if d.tzinfo else d.replace(tzinfo=TZ)).astimezone(timezone.utc)
+  try:
+   if not re.fullmatch(r'\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:\d{2})?)?',b.due_at):raise ValueError()
+   due=instant(b.due_at)
+   start=instant(t['start_at']) if t['start_at'] else None
+  except (ValueError,OverflowError):err(400,'Data non valida')
+  if start and due<start:err(400,'La scadenza precede la data di inizio: modificare l’impegno completo')
+  if b.due_at!=t['due_at']:
+   c.execute('UPDATE tasks SET due_at=?,updated_at=? WHERE id=?',(b.due_at,iso(),tid))
+   c.execute('UPDATE reminders SET notified_at=NULL WHERE task_id=?',(tid,))
+   record(c,u['id'],'reschedule','task',tid)
+ return {'ok':True}
+
 @app.delete('/api/tasks/{tid}')
 def task_delete(tid:int,req:Request):
  u=user(req);csrf(req)
