@@ -1,0 +1,27 @@
+name: NextDo Connect HTTPS lab
+on:
+  push:
+    branches: [dev/nextdo-connect-https]
+  pull_request:
+    branches: [dev/nextdo-connect-conferme]
+    paths: ['integrations/nextdo-connect/**', '.github/workflows/connect-https-lab.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    if: github.ref == 'refs/heads/dev/nextdo-connect-https' || (github.event_name == 'pull_request' && github.head_ref == 'dev/nextdo-connect-https' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python -m pip install -r nextdo/requirements.txt httpx pytest
+      - run: node integrations/nextdo-connect/test.mjs
+      - run: PYTHONPATH=nextdo pytest -q tests/test_connect_read.py tests/test_connect_write.py
+      - run: timeout 120s python integrations/nextdo-connect/staging/https_lab.py

@@ -2,10 +2,10 @@ import assert from 'node:assert/strict';
 import {createInterface} from 'node:readline';
 import worker from '../src/worker.mjs';
 
-const origin = 'https://nextdo.staging.invalid';
 const lines = createInterface({input: process.stdin, crlfDelay: Infinity});
 const input = lines[Symbol.asyncIterator]();
 const config = JSON.parse((await input.next()).value);
+const origin = config.origin || 'https://nextdo.staging.invalid';
 
 async function local(method, url, fields = {}) {
   process.stdout.write(JSON.stringify({method, url, ...fields}) + '\n');
@@ -14,7 +14,7 @@ async function local(method, url, fields = {}) {
   return JSON.parse(message.value);
 }
 
-globalThis.fetch = async (url, options) => {
+if (config.transport !== 'https') globalThis.fetch = async (url, options) => {
   const result = await local(options.method ?? 'GET', String(url), {
     headers: options.headers, body: options.body ? JSON.parse(options.body) : undefined,
   });
@@ -59,8 +59,11 @@ const decision = (operation, token, approve = true) => local(
 );
 
 try {
+  assert.equal((await rpc('server/discover')).supportedVersions.length, 1);
   assert.equal((await rpc('tools/list')).tools.length, 11);
   assert.equal((await call('elenca_attivita', {}, 'estraneo')).isError, true);
+  assert.equal((await call('elenca_attivita', {}, undefined, {...env,CONNECT_PERSONAL_READ:'invalid-synthetic-token'})).isError,true);
+  assert.equal((await call('elenca_attivita', {}, undefined, {...env,CONNECT_UPSTREAM_ORIGIN:origin.replace('https:','http:')})).isError,true);
   for (const [name,args] of [
     ['elenca_scadenze', {from:'2031-02-01',to:'2031-02-07'}],
     ['elenca_appuntamenti', {from:'2031-02-01',to:'2031-02-07'}],
@@ -102,7 +105,7 @@ try {
     assert.equal((await decision('confirm',task.token)).body.state,'applied');
     assert.ok((await data('elenca_attivita',{area,status:'done'})).items.some(item => item.id === taskId));
   }
-  process.stdout.write(JSON.stringify({done:'PASS · 8 letture e 3 operazioni su entrambe le aree con il Worker distribuibile e le API NextDo.'}) + '\n');
+  process.stdout.write(JSON.stringify({done:'PASS · 8 letture e 3 operazioni su entrambe le aree con il Worker distribuibile e le API NextDo · '+(config.transport==='https'?'HTTPS locale reale':'ASGI isolato')}) + '\n');
 } finally {
   lines.close();
   process.stdin.pause();

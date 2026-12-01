@@ -27,3 +27,7 @@ Il laboratorio esercita il Worker distribuibile e le API NextDo. Il trasporto av
 - Una credenziale di lettura o dell’area sbagliata non può proporre la scrittura. Il token di conferma è monouso. Le successive consultazioni vedono la modifica appena confermata.
 
 Il namespace di rete senza egress non è raggiungibile da ChatGPT Sites. Per un collaudo remoto vedere le opzioni nel [README dell’integrazione](../README.md).
+
+## Test con HTTPS reale
+
+Su una macchina di sviluppo, dopo l'installazione delle dipendenze, eseguire `python integrations/nextdo-connect/staging/https_lab.py`. Il server è vincolato a 127.0.0.1 su una porta temporanea. Un certificato di collaudo con SAN loopback viene generato in una directory temporanea e aggiunto alla catena di fiducia del solo processo Node tramite NODE_EXTRA_CA_CERTS. Nessuna disattivazione della verifica TLS, nessun servizio esterno, nessuna configurazione di produzione. Il Worker usa fetch reale; anche le richieste di conferma viaggiano su HTTPS. Il test termina il server ed elimina database, chiavi e certificati. La verifica su hosting Sites e il clic nella pagina effettiva restano separati.

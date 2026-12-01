@@ -31,7 +31,7 @@ def require_ok(response):
     return response.json()
 
 
-def run(data):
+def run(data, transport=None):
     os.environ['NEXTDO_DATA'] = str(data)
     os.environ['NEXTDO_CONNECT_WRITES'] = '1'
     sys.path.insert(0, str(ROOT / 'nextdo'))
@@ -66,7 +66,7 @@ def run(data):
         require_ok(client.post(api + '/trips/import', headers=csrf, files={'file': ('test.zip', raw, 'application/zip')}))
         config = {'tokens': tokens, 'writes': writes, 'appointment': appointment,
                   'task': task, 'work_task': work_task, 'work_appointment': work_appointment, 'trip': manifest['trip']['id']}
-        bridge(client, csrf, config)
+        (transport or bridge)(client, csrf, config)
     finally:
         client.close()
 
