@@ -746,7 +746,7 @@ def read_notification(nid:int,req:Request):
   r=c.execute('SELECT * FROM notifications WHERE id=? AND user_id=?',(nid,u['id'])).fetchone()
   if not r or not visible_notice(c,u,r):err(404,'Promemoria non disponibile')
   c.execute('UPDATE notifications SET seen=1 WHERE id=? AND user_id=?',(nid,u['id']))
- return {'ok':True'}
+ return {'ok':True}
 @app.post('/api/reminders/process')
 def reminders_process(req:Request):
  u=user(req);csrf(req)
