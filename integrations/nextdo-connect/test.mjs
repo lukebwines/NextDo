@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import worker from './src/worker.mjs';
 
-async function rpc(method, params) {
+async function rpc(method, params, env = {CONNECT_DEMO_MODE:'1'}) {
   const request = new Request('https://nextdo-connect.example/mcp', {
     method: 'POST', headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({jsonrpc:'2.0', id: 1, method, params}),
   });
-  return (await worker.fetch(request)).json();
+  return (await worker.fetch(request, env)).json();
 }
 const discover = (await rpc('server/discover')).result;
 assert.deepEqual(discover.supportedVersions, ['2026-07-28']);
@@ -24,6 +24,8 @@ const invalid = await rpc('tools/call', {name: 'elenca_scadenze', arguments: {fr
 assert.equal(invalid.result.isError, true);
 const professionale = await rpc('tools/call', {name: 'elenca_scadenze', arguments: {area: 'professionale'}});
 assert.equal(professionale.result.isError, true);
+const disconnected = await rpc('tools/call', {name:'elenca_scadenze',arguments:{}}, {});
+assert.equal(disconnected.result.isError, true);
 const write = await rpc('tools/call', {name: 'crea_scadenza', arguments: {}});
 assert.equal(write.error.code, -32602);
 console.log('NextDo Connect: 8 strumenti sintetici, errori di validazione e sola lettura verificati.');

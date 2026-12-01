@@ -19,8 +19,11 @@ L'installazione delle dipendenze precede l'avvio della rete isolata. Eseguire i 
 
 ## Copertura verificata
 
-- Gli otto strumenti di lettura del Worker interrogano il database di collaudo. Sono verificate la lettura professionale e la negazione per un'identità del Site diversa da quella attesa.
-- Tre operazioni personali passano da MCP a una proposta separata: creazione di una scadenza, riprogrammazione di un appuntamento e completamento di un'attività.
-- La credenziale di lettura non permette di proporre scritture. Le scritture modificano l'agenda soltanto dopo una conferma con sessione personale sbloccata e protezione CSRF. Una proposta già applicata non si può usare di nuovo.
+Il laboratorio esercita il Worker distribuibile e le API NextDo. Il trasporto avviene senza socket tramite ASGI.
 
-Il simulatore di scrittura e la conferma automatizzata esistono soltanto nel laboratorio. Per la versione distribuibile restano da realizzare gli strumenti di scrittura nel Worker, l'interfaccia di conferma e il collaudo da un Site privato su un ambiente separato. Il trasporto di questo laboratorio verifica il flusso MCP e API senza una connessione HTTPS esterna.
+- Gli otto strumenti di lettura interrogano il database di collaudo. Sono verificate la lettura professionale e la negazione per un’identità del Site diversa da quella attesa.
+- Le tre operazioni sono verificate in entrambe le aree: creazione di una scadenza, riprogrammazione di un appuntamento e completamento di un’attività.
+- Le proposte espongono i dati correnti e la modifica prevista. L’anteprima lascia intatto il database. Il laboratorio simula il clic dell’utente chiamando la stessa API di conferma della pagina Web NextDo, con sessione sbloccata e CSRF.
+- Una credenziale di lettura o dell’area sbagliata non può proporre la scrittura. Il token di conferma è monouso. Le successive consultazioni vedono la modifica appena confermata.
+
+Il namespace di rete senza egress non è raggiungibile da ChatGPT Sites. Per un collaudo remoto vedere le opzioni nel [README dell’integrazione](../README.md).

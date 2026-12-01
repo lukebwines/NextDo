@@ -75,6 +75,17 @@ def review_options(c,u,t):
 def confirmed_fields(description,labels):
  return description.replace('DA VERIFICARE - scadenza proposta automaticamente da email, non convalidata.','Scadenza confermata manualmente (origine: email Gmail NextDo).',1).replace('[DA VERIFICARE] Scadenza generata automaticamente, non convalidata.','Scadenza confermata manualmente (origine: Cloudflare Email Routing).',1),[x for x in labels if x!='Da verificare']
 
+def validate_reschedule(t,due_at,tz):
+ if due_at!=t["due_at"]:
+  day,instant=day_info(due_at,tz)
+  if due_at and not day:fail(400,"Data non valida")
+  if not due_at and t["kind"]=="appointment" and t["status"]!="review":fail(400,"Inserire la data dell’appuntamento")
+  start_day,start=day_info(t["start_at"],tz)
+  if day and start_day:
+   due_time=datetime.fromisoformat(instant).astimezone(timezone.utc) if instant else datetime.fromisoformat(day).replace(tzinfo=tz).astimezone(timezone.utc)
+   start_time=datetime.fromisoformat(start).astimezone(timezone.utc) if start else datetime.fromisoformat(start_day).replace(tzinfo=tz).astimezone(timezone.utc)
+   if due_time<start_time:fail(400,"La scadenza precede la data di inizio")
+
 def register(app,*,conn,user,csrf,accessible,tz,record,data_path,iso,create_task,toggle_task,complete_course,delete_task,files_path):
  with conn() as c:ensure(c)
  work_push.register(app,conn=conn,user=user,csrf=csrf,accessible=accessible,data_path=data_path,revision=revision,seen=seen)
@@ -302,15 +313,7 @@ def register(app,*,conn,user,csrf,accessible,tz,record,data_path,iso,create_task
    c.execute("BEGIN IMMEDIATE")
    u,t=require_management(c,req,tid,b.revision)
    if not workspace.can_write(c,u,t):fail(403,"Modifica non autorizzata")
-   if b.due_at!=t["due_at"]:
-    day,instant=day_info(b.due_at,tz)
-    if b.due_at and not day:fail(400,"Data non valida")
-    if not b.due_at and t["kind"]=="appointment" and t["status"]!="review":fail(400,"Inserire la data dell’appuntamento")
-    start_day,start=day_info(t["start_at"],tz)
-    if day and start_day:
-     due_time=datetime.fromisoformat(instant).astimezone(timezone.utc) if instant else datetime.fromisoformat(day).replace(tzinfo=tz).astimezone(timezone.utc)
-     start_time=datetime.fromisoformat(start).astimezone(timezone.utc) if start else datetime.fromisoformat(start_day).replace(tzinfo=tz).astimezone(timezone.utc)
-     if due_time<start_time:fail(400,"La scadenza precede la data di inizio")
+   validate_reschedule(t,b.due_at,tz)
    c.execute("UPDATE tasks SET title=?,description=?,priority=?,due_at=?,updated_at=? WHERE id=?",
              (b.title.strip(),b.description,b.priority,b.due_at,iso(),tid))
    record(c,u["id"],"mobile_edit","task",tid)

@@ -48,6 +48,20 @@ const tools = [
   define('elenca_documenti', 'Elenca i metadati dei documenti del viaggio.', {trip_id: tripId}, byTrip(documents), ['trip_id']),
 ];
 
+const itemId = {type:'integer', minimum:1, maximum:Number.MAX_SAFE_INTEGER};
+const writeTools = [
+  ['proponi_scadenza', 'create_deadline', 'Prepara una scadenza.',
+    {area, title:{type:'string', maxLength:250}, due_at:date}],
+  ['proponi_riprogrammazione', 'reschedule_appointment', 'Prepara una nuova data e ora per un appuntamento.',
+    {area, item_id:itemId, due_at:{type:'string', maxLength:25, description:'Data e ora locali in formato AAAA-MM-GGTHH:MM'}}],
+  ['proponi_completamento', 'complete_task', 'Prepara il completamento di un’attività.',
+    {area, item_id:itemId}],
+].map(([name,action,description,properties])=>({
+  action, definition:{name, description:description+' Mostra la proposta e il link di conferma all’utente. L’applicazione richiede la sua conferma nel Web NextDo.',
+    inputSchema:{type:'object', properties, required:Object.keys(properties), additionalProperties:false},
+    annotations:{readOnlyHint:false, destructiveHint:false, idempotentHint:false, openWorldHint:false}},
+}));
+
 function validate(args, schema) {
   if (!args || typeof args !== 'object' || Array.isArray(args)) throw new Error('Parametri non validi.');
   for (const name of schema.required) {
@@ -55,6 +69,7 @@ function validate(args, schema) {
   }
   for (const [name, value] of Object.entries(args)) {
     const rule = Object.hasOwn(schema.properties, name) ? schema.properties[name] : null;
+    if (rule?.type === 'integer' && Number.isSafeInteger(value) && value >= rule.minimum && value <= rule.maximum) continue;
     if (!rule || typeof value !== 'string' || value.length > (rule.maxLength ?? 120) || !value.trim() ||
       (rule.enum && !rule.enum.includes(value)) || (rule.pattern && !new RegExp(rule.pattern).test(value))) {
       throw new Error(`Parametro non valido: ${name}.`);
@@ -68,34 +83,48 @@ function validate(args, schema) {
 }
 
 function liveConfigured(env) {
-  return Boolean(env.CONNECT_UPSTREAM_ORIGIN || env.CONNECT_OWNER_ID || env.CONNECT_PERSONAL_READ || env.CONNECT_PROFESSIONAL_READ);
+  return Boolean(env.CONNECT_UPSTREAM_ORIGIN || env.CONNECT_OWNER_ID || env.CONNECT_PERSONAL_READ || env.CONNECT_PROFESSIONAL_READ || env.CONNECT_PERSONAL_WRITE || env.CONNECT_PROFESSIONAL_WRITE);
 }
 
-async function callUpstream(name, args, request, env) {
+async function callUpstream(name, args, request, env, action) {
   if (!env.CONNECT_OWNER_ID || request.headers.get('oai-authenticated-user-id') !== env.CONNECT_OWNER_ID) {
     throw new Error('Accesso al Site privato richiesto.');
   }
   const selectedArea = args.area || 'personal';
-  const token = selectedArea === 'professional' ? env.CONNECT_PROFESSIONAL_READ : env.CONNECT_PERSONAL_READ;
+  const credentials = action
+    ? {personal:env.CONNECT_PERSONAL_WRITE, professional:env.CONNECT_PROFESSIONAL_WRITE}
+    : {personal:env.CONNECT_PERSONAL_READ, professional:env.CONNECT_PROFESSIONAL_READ};
+  const token = credentials[selectedArea];
   if (!token || !env.CONNECT_UPSTREAM_ORIGIN) throw new Error('Area NextDo non collegata.');
   let origin;
   try { origin = new URL(env.CONNECT_UPSTREAM_ORIGIN); } catch { throw new Error('Server NextDo non configurato.'); }
   if (origin.protocol !== 'https:' || origin.username || origin.password || origin.search || origin.hash || origin.pathname !== '/') {
     throw new Error('Server NextDo non configurato.');
   }
-  const url = new URL(`/api/connect/v1/${name}`, origin);
-  for (const [key, value] of Object.entries(args)) {
+  const url = new URL(`/api/connect/v1/${action ? "proposals" : name}`, origin);
+  if (!action) for (const [key, value] of Object.entries(args)) {
     url.searchParams.set(key === 'from' || key === 'to' ? key + '_date' : key, value);
   }
   let response;
   try {
-    response = await fetch(url, {headers: {Authorization: `Bearer ${token}`, Accept: 'application/json'},
+    response = await fetch(url, {
+      ...(action ? {method:'POST', body:JSON.stringify({...args,action})} : {}),
+      headers: {Authorization: `Bearer ${token}`, Accept: 'application/json', ...(action ? {'Content-Type':'application/json'} : {})},
       redirect: 'error', signal: AbortSignal.timeout(10000)});
   } catch { throw new Error('Server NextDo non raggiungibile.'); }
   if (response.status === 401 || response.status === 403) throw new Error('Credenziale revocata, scaduta o priva di autorizzazione.');
   if (response.status === 404) throw new Error('Risorsa NextDo non disponibile.');
-  if (!response.ok) throw new Error('Impossibile leggere i dati da NextDo.');
-  try { return await response.json(); } catch { throw new Error('Risposta NextDo non valida.'); }
+  if (response.status === 409) throw new Error('Operazione incompatibile con lo stato dell’impegno.');
+  if (response.status === 422) throw new Error('Parametri non validi per questa operazione.');
+  if (!response.ok) throw new Error(action ? 'Impossibile preparare la proposta.' : 'Impossibile leggere i dati da NextDo.');
+  let data;
+  try { data = await response.json(); } catch { throw new Error('Risposta NextDo non valida.'); }
+  if (!action) return data;
+  const {confirmation_token:proof,...proposal} = data;
+  if (!/^[A-Za-z0-9_-]{43}$/.test(proof ?? '') || proposal.state !== 'pending_confirmation') throw new Error('Proposta NextDo non valida.');
+  const link = new URL('/connect/confirm', origin);
+  link.hash = proof;
+  return {...proposal, confirmation_url:link.href};
 }
 
 const reply = (id, result) => Response.json({jsonrpc: '2.0', id, result});
@@ -103,7 +132,7 @@ const rpcError = (id, code, message) => Response.json({jsonrpc: '2.0', id, error
 
 export default {
   async fetch(request, env = {}) {
-    if (new URL(request.url).pathname !== '/mcp') return new Response('NextDo Connect · Ambiente di prova in sola lettura');
+    if (new URL(request.url).pathname !== '/mcp') return new Response('NextDo Connect · Consultazione e proposte');
     if (request.method !== 'POST') return new Response(null, {status: 405, headers: {Allow: 'POST'}});
     let body;
     try { body = await request.json(); } catch { return rpcError(null, -32700, 'JSON non valido.'); }
@@ -112,17 +141,20 @@ export default {
     }
     const {id, method, params} = body;
     if (method === 'server/discover') return reply(id, {supportedVersions: ['2026-07-28'], capabilities: {tools: {}}});
-    if (method === 'tools/list') return reply(id, {tools: tools.map(({definition}) => definition)});
+    const enabledTools = env.CONNECT_UPSTREAM_ORIGIN && env.CONNECT_OWNER_ID &&
+      (env.CONNECT_PERSONAL_WRITE || env.CONNECT_PROFESSIONAL_WRITE) ? [...tools, ...writeTools] : tools;
+    if (method === 'tools/list') return reply(id, {tools: enabledTools.map(({definition}) => definition)});
     if (method !== 'tools/call') return rpcError(id, -32601, 'Metodo non disponibile.');
-    const tool = tools.find(({definition}) => definition.name === params?.name);
+    const tool = enabledTools.find(({definition}) => definition.name === params?.name);
     if (!tool) return rpcError(id, -32602, 'Strumento non disponibile.');
     try {
       const args = params.arguments === undefined ? {} : params.arguments;
       validate(args, tool.definition.inputSchema);
       if (liveConfigured(env)) {
-        const data = await callUpstream(tool.definition.name, args, request, env);
+        const data = await callUpstream(tool.definition.name, args, request, env, tool.action);
         return reply(id, {content: text({source: 'NextDo', data})});
       }
+      if (env.CONNECT_DEMO_MODE !== '1') throw new Error('Server NextDo non collegato.');
       if (args.area === 'professional') throw new Error('Area Professionale da collegare.');
       return reply(id, {content: text({source: 'Dati sintetici', data: tool.run(args)})});
     } catch (error) {

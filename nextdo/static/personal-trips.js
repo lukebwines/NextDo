@@ -144,14 +144,20 @@ const NextDoPersonal=(()=>{
   },'small'));
   securityPanel.append(btn('Accessi NextDo Connect',async()=>{
    const {box,back}=modal('Accessi NextDo Connect');back.setAttribute('data-personal-modal','');
-   box.append(paragraph('Le credenziali autorizzano la sola lettura per l’area scelta e scadono dopo 30 giorni. Copiale solo nella configurazione protetta del Site privato.'));
-   for(const [area,label] of [['personal','Area Personale'],['professional','Area Professionale']]){
+   const grants=[['access','personal','Lettura · Area Personale'],['access','professional','Lettura · Area Professionale']];
+   try{
+    if((await api(path+'/connect/write/available')).enabled)grants.push(
+     ['write','personal','Proposte · Area Personale'],['write','professional','Proposte · Area Professionale']);
+   }catch{}
+   if(!back.isConnected)return;
+   box.append(paragraph('Le credenziali sono separate per area e funzione e scadono dopo 30 giorni. Le credenziali per le proposte richiedono anche una conferma nel Web NextDo. Copiale solo nella configurazione protetta del Site privato.'));
+   for(const [operation,area,label] of grants){
     const state=paragraph('Caricamento…');
     const credential=el('input',{class:'field',readonly:true,autocomplete:'off',hidden:true,'aria-label':'Credenziale '+label});
-    const url=path+'/connect/access/'+area;
+    const url=path+'/connect/'+operation+'/'+area;
     async function configure(action){
      if(busy||token!==generation)return;
-     const question=action==='grant'?'Generare una credenziale di lettura per '+label+'?':'Revocare la credenziale per '+label+'?';
+     const question=action==='grant'?'Generare una credenziale per '+label+'?':'Revocare la credenziale per '+label+'?';
      if(!confirm(question))return;
      busy=true;
      try{

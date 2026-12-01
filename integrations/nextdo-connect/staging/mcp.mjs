@@ -15,89 +15,94 @@ async function local(method, url, fields = {}) {
 }
 
 globalThis.fetch = async (url, options) => {
-  const result = await local(options.method ?? 'GET', String(url), {headers: options.headers});
+  const result = await local(options.method ?? 'GET', String(url), {
+    headers: options.headers, body: options.body ? JSON.parse(options.body) : undefined,
+  });
   return Response.json(result.body, {status: result.status});
 };
 
 const env = {CONNECT_UPSTREAM_ORIGIN: origin, CONNECT_OWNER_ID: 'collaudatore',
-  CONNECT_PERSONAL_READ: config.tokens.personal, CONNECT_PROFESSIONAL_READ: config.tokens.professional};
-const writeActions = new Set(['create_deadline', 'edit_appointment', 'complete_task']);
+  CONNECT_PERSONAL_READ: config.tokens.personal, CONNECT_PROFESSIONAL_READ: config.tokens.professional,
+  CONNECT_PERSONAL_WRITE: config.writes.personal, CONNECT_PROFESSIONAL_WRITE: config.writes.professional};
 
-async function stagingMcp(request) {
-  const rpc = await request.clone().json();
-  const action = rpc.params?.name;
-  if (rpc.method !== 'tools/call' || !writeActions.has(action)) return worker.fetch(request, env);
-  if (request.headers.get('oai-authenticated-user-id') !== env.CONNECT_OWNER_ID) {
-    return Response.json({jsonrpc:'2.0', id:rpc.id, result:{isError:true}});
-  }
-  const result = await local('POST', origin + '/api/connect/v1/staging/proposals', {
-    headers:{Authorization: 'Bearer ' + config.write_token},
-    body:{...rpc.params.arguments, action},
-  });
-  return Response.json({jsonrpc:'2.0', id:rpc.id, result:{
-    isError: result.status !== 201,
-    content:[{type:'text', text:JSON.stringify(result.body)}],
-  }});
-}
-
-async function call(name, args = {}, owner = 'collaudatore') {
-  const response = await stagingMcp(new Request(origin + '/mcp', {
+async function rpc(method, params, owner = 'collaudatore', configuration = env) {
+  const response = await worker.fetch(new Request(origin + '/mcp', {
     method:'POST', headers:{'oai-authenticated-user-id':owner},
-    body:JSON.stringify({jsonrpc:'2.0',id:1,method:'tools/call',params:{name,arguments:args}}),
-  }));
+    body:JSON.stringify({jsonrpc:'2.0',id:1,method,params}),
+  }), configuration);
   return (await response.json()).result;
 }
+const call = (name, args, owner, configuration) => rpc('tools/call', {name,arguments:args}, owner, configuration);
 
-async function read(name, args) {
+async function data(name, args) {
   const result = await call(name, args);
-  assert.notEqual(result.isError, true);
+  assert.notEqual(result.isError, true, result.content?.[0]?.text);
   const payload = JSON.parse(result.content[0].text);
   assert.equal(payload.source, 'NextDo');
   return payload.data;
 }
 
-async function proposal(action, args) {
-  const result = await call(action, args);
-  assert.equal(result.isError, false);
-  const data = JSON.parse(result.content[0].text);
-  assert.equal(data.state, 'pending_confirmation');
-  return origin + '/api/personal/connect/staging/proposals/' + data.proposal_id + '/confirm';
+async function propose(name, args) {
+  const proposal = await data(name, args);
+  assert.equal(proposal.state, 'pending_confirmation');
+  assert.equal(proposal.area, args.area);
+  assert.ok(!Object.hasOwn(proposal,'confirmation_token'));
+  const link = new URL(proposal.confirmation_url);
+  assert.equal(link.origin, origin);
+  assert.equal(link.pathname, '/connect/confirm');
+  assert.equal(link.search, '');
+  return {proposal,token:link.hash.slice(1)};
 }
 
+const decision = (operation, token, approve = true) => local(
+  'CONFIRM', origin + '/api/personal/connect/proposals/' + operation, {body:{token},approve},
+);
+
 try {
+  assert.equal((await rpc('tools/list')).tools.length, 11);
   assert.equal((await call('elenca_attivita', {}, 'estraneo')).isError, true);
   for (const [name,args] of [
-    ['elenca_scadenze', {}], ['elenca_appuntamenti', {}], ['elenca_attivita', {}],
-    ['cerca', {query:'sintetic'}], ['elenca_viaggi', {}], ['elenca_prenotazioni', {trip_id:config.trip}],
+    ['elenca_scadenze', {from:'2031-02-01',to:'2031-02-07'}],
+    ['elenca_appuntamenti', {from:'2031-02-01',to:'2031-02-07'}],
+    ['elenca_attivita', {}], ['cerca', {query:'sintetic'}],
+    ['elenca_viaggi', {}], ['elenca_prenotazioni', {trip_id:config.trip}],
     ['consulta_budget', {trip_id:config.trip}], ['elenca_documenti', {trip_id:config.trip}],
-  ]) await read(name, args);
-  assert.equal((await read('elenca_attivita', {area:'professional'})).items[0].title, 'Impegno di lavoro sintetico');
+  ]) await data(name, args);
+  assert.equal((await data('elenca_attivita', {area:'professional',status:'todo'})).items[0].title, 'Impegno di lavoro sintetico');
+  assert.equal((await call('proponi_completamento', {area:'personal',item_id:config.task}, 'estraneo')).isError, true);
+  assert.equal((await call('proponi_completamento', {area:'personal',item_id:config.task}, undefined,
+    {...env,CONNECT_PERSONAL_WRITE:config.tokens.personal})).isError, true);
+  assert.equal((await call('proponi_completamento', {area:'professional',item_id:config.work_task}, undefined,
+    {...env,CONNECT_PROFESSIONAL_WRITE:config.writes.personal})).isError, true);
 
-  const denied = await local('POST', origin + '/api/connect/v1/staging/proposals', {
-    headers:{Authorization:'Bearer ' + config.tokens.personal}, body:{action:'create_deadline'},
-  });
-  assert.equal(denied.status, 401);
-  assert.equal((await call('create_deadline', {}, 'estraneo')).isError, true);
+  for (const area of ['personal','professional']) {
+    const title = 'Scadenza di collaudo ' + area;
+    const find = rows => rows.items.find(item => item.title === title);
+    const deadline = await propose('proponi_scadenza', {area,title,due_at:'2031-02-15'});
+    assert.equal(deadline.proposal.changes.title,title);
+    assert.equal((await decision('preview',deadline.token)).body.changes.title,title);
+    assert.equal((await decision('confirm',deadline.token,false)).status,403);
+    assert.equal(find(await data('elenca_scadenze',{area})), undefined);
+    assert.equal((await decision('confirm',deadline.token)).body.state,'applied');
+    assert.equal((await decision('confirm',deadline.token)).status,404);
+    assert.ok(find(await data('elenca_scadenze',{area})));
 
-  const deadline = await proposal('create_deadline', {title:'Scadenza di collaudo', due_at:'2031-02-03'});
-  assert.equal((await local('CONFIRM', deadline)).status, 403);
-  assert.deepEqual((await read('elenca_scadenze')).items, []);
-  assert.equal((await local('CONFIRM', deadline, {approve:true})).body.state, 'applied');
-  assert.equal((await local('CONFIRM', deadline, {approve:true})).status, 404);
-  assert.equal((await read('elenca_scadenze')).items[0].title, 'Scadenza di collaudo');
+    const itemId = area === 'personal' ? config.appointment : config.work_appointment;
+    const old = (await data('elenca_appuntamenti',{area})).items.find(item => item.id === itemId);
+    const appointment = await propose('proponi_riprogrammazione',{area,item_id:itemId,due_at:'2031-02-02T11:00'});
+    assert.equal(appointment.proposal.current.due_at,old.due_at);
+    assert.equal((await data('elenca_appuntamenti',{area})).items.find(item => item.id === itemId).due_at,old.due_at);
+    assert.equal((await decision('confirm',appointment.token)).body.state,'applied');
+    assert.equal((await data('elenca_appuntamenti',{area})).items.find(item => item.id === itemId).due_at,'2031-02-02T11:00');
 
-  const appointment = await proposal('edit_appointment', {
-    item_id:config.appointment, title:'Appuntamento riprogrammato', due_at:'2031-02-04T11:30',
-  });
-  assert.equal((await read('elenca_appuntamenti')).items[0].due_at, '2031-02-02T10:00');
-  assert.equal((await local('CONFIRM', appointment, {approve:true})).body.state, 'applied');
-  assert.equal((await read('elenca_appuntamenti')).items[0].due_at, '2031-02-04T11:30');
-
-  const task = await proposal('complete_task', {item_id:config.task});
-  assert.equal((await read('elenca_attivita')).items[0].status, 'todo');
-  assert.equal((await local('CONFIRM', task, {approve:true})).body.state, 'applied');
-  assert.equal((await read('elenca_attivita', {status:'done'})).items[0].id, config.task);
-  process.stdout.write(JSON.stringify({done:'PASS · 8 letture MCP, 3 scritture di collaudo con conferma, separazione credenziali e protezione dal riuso.'}) + '\n');
+    const taskId = area === 'personal' ? config.task : config.work_task;
+    const task = await propose('proponi_completamento',{area,item_id:taskId});
+    assert.equal(task.proposal.current.status,'todo');
+    assert.ok((await data('elenca_attivita',{area,status:'todo'})).items.some(item => item.id === taskId));
+    assert.equal((await decision('confirm',task.token)).body.state,'applied');
+    assert.ok((await data('elenca_attivita',{area,status:'done'})).items.some(item => item.id === taskId));
+  }
+  process.stdout.write(JSON.stringify({done:'PASS · 8 letture e 3 operazioni su entrambe le aree con il Worker distribuibile e le API NextDo.'}) + '\n');
 } finally {
   lines.close();
   process.stdin.pause();
