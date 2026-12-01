@@ -15,12 +15,16 @@ function nextDoConfirmBack(){
  if(forms.some(f=>nextDoDirtyForms.has(f)))return confirm('Potrebbero esserci modifiche non salvate. Tornare indietro?');
  return true;
 }
+function nextDoCanDismissModal(modal){
+ if(S.view==='personal'&&NextDoPersonal.isBusy()){msg('Operazione in corso: attendere il completamento.',true);return false}
+ return !nextDoDirtyModals.has(modal)||confirm('Chiudere la finestra? Le modifiche non salvate andranno perse.');
+}
 function nextDoInternalBack(){
  if(!S.me)return false;
  if(S.view==='personal'&&NextDoPersonal.isBusy()){msg('Operazione in corso: attendere il completamento.',true);return true}
  const dialogs=document.querySelectorAll('.modalback');
  const top=dialogs[dialogs.length-1];
- if(top){if(!nextDoDirtyModals.has(top)||confirm('Chiudere la finestra? Le modifiche non salvate andranno perse.'))top.remove();return true}
+ if(top){if(nextDoCanDismissModal(top))top.remove();return true}
  const menu=document.querySelector('.sidebar.menu-open');
  if(menu){menu.classList.remove('menu-open');menu.querySelector('.mobile-nav-toggle')?.setAttribute('aria-expanded','false');return true}
  if(S.view==='dashboard')return false;
@@ -54,7 +58,15 @@ function node(tag,cls,txt){return el(tag,{class:cls,text:txt})}
 function msg(t,error=false){const d=el('div',{class:'notice'+(error?' error':'')},[t]);document.body.append(d);setTimeout(()=>d.remove(),5000)}
 async function api(path,opts={}){let headers={'X-NextDo-CSRF':S.csrf,...(opts.headers||{})};if(opts.body&&!(opts.body instanceof FormData))headers['Content-Type']='application/json';const res=await fetch('api'+path,{credentials:'same-origin',...opts,headers});if(!res.ok){let d;try{d=await res.json()}catch{}throw Error(typeof d?.detail==='string'?d.detail:`Errore HTTP ${res.status}`)}return res.headers.get('content-type')?.includes('application/json')?res.json():res}
 const opt=(v,t)=>el('option',{value:v,text:t});const input=(name,placeholder='',value='',type='text')=>el('input',{class:'field',name,placeholder,value,type});
-const field=(title,control)=>el('div',{},[node('label','label',title),control]);
+let fieldId=0;
+function field(title,control){
+ const label=node('label','label',title);
+ if(control.matches('input,select,textarea')){
+  if(!control.id)control.id='nextdo-field-'+ ++fieldId;
+  label.htmlFor=control.id;
+ }
+ return el('div',{},[label,control]);
+}
 const select=(name,options,value='')=>{const s=el('select',{class:'field',name});for(const [v,t] of options)s.append(opt(v,t));s.value=value??'';return s};
 const wrap=(...x)=>el('div',{},x);const btn=(text,fn,cls='')=>el('button',{type:'button',class:'btn '+cls,onclick:fn,text});
 function fmt(d){if(!d)return 'Senza data';if(/^\d{4}-\d{2}-\d{2}$/.test(d)){const [y,m,day]=d.split('-').map(Number);return new Date(y,m-1,day).toLocaleDateString('it-IT',{dateStyle:'medium'})}const dt=new Date(d);return isNaN(dt)?d:dt.toLocaleString('it-IT',{dateStyle:'medium',timeStyle:'short'})}
@@ -124,7 +136,8 @@ function render(){
  toolbar.append(S.assistantUrl?el('a',{class:'btn small',href:S.assistantUrl,target:'_blank',rel:'noopener noreferrer',text:'ChatGPT Work',title:'Apri la conversazione configurata'}):btn('ChatGPT Work',()=>settingsOpen('general'),'small'));
  main.append(toolbar);
  const titles={dashboard:'Centro operativo',agenda:'Agenda', 'project-progress':'Avanzamenti e cronoprogrammi',mine:'I miei impegni di lavoro',tasks:'Attività e scadenze',appointments:'Appuntamenti',projects:'Progetti',notes:'Note',calendar:'Calendario',courses:'Corsi di Studio',groups:'Gruppi',archive:'Archivio',personal:'Area personale',settings:'Impostazioni'};
- const header=el('div',{class:'top'},[el('div',{},[node('h1','',titles[S.view]),node('div','sub',S.view==='dashboard'?new Date().toLocaleDateString('it-IT',{weekday:'long',day:'numeric',month:'long',year:'numeric'}):S.view==='agenda'&&S.dayFilter?'Impegni del '+fmt(S.dayFilter):'Organizza le attività, rispetta le scadenze.')]),el('div',{class:'top-actions'},[themeButton(),...(['personal','settings','dashboard','project-progress'].includes(S.view)?[]:[btn('+ Nuova',()=>taskForm(null,S.view==='appointments'?'appointment':S.view==='notes'?'note':'task'),'primary')])])]);
+ const sectionSubtitle=S.view==='dashboard'?new Date().toLocaleDateString('it-IT',{weekday:'long',day:'numeric',month:'long',year:'numeric'}):S.view==='agenda'&&S.dayFilter?'Impegni del '+fmt(S.dayFilter):'';
+ const header=el('div',{class:'top'},[el('div',{},[node('h1','',titles[S.view]),...(sectionSubtitle?[node('div','sub',sectionSubtitle)]:[])]),el('div',{class:'top-actions'},[themeButton(),...(['personal','settings','dashboard','project-progress'].includes(S.view)?[]:[btn('+ Nuova',()=>taskForm(null,S.view==='appointments'?'appointment':S.view==='notes'?'note':'task'),'primary')])])]);
  main.append(header);
  if(S.view==='dashboard')dashboard(main);else if(S.view==='archive')NextDoArchive.render(main);else if(['tasks','appointments','notes','mine','agenda'].includes(S.view))taskList(main,S.view);else if(S.view==='projects')NextDoWorkspace.projectView(main);else if(S.view==='project-progress'){main.append(btn('← Torna ai progetti',()=>changeView('projects'),'small'));const progress=el('div',{class:'project-progress-page'});NextDoProgress.dashboard(progress);if(!progress.children.length)progress.append(node('div','empty','Nessun progetto in evidenza o attività assegnata'));main.append(progress)}else if(S.view==='calendar')calendar(main);else if(S.view==='courses')coursesView(main);else if(S.view==='groups')groupsView(main);else if(S.view==='personal')NextDoPersonal.render(main);else settings(main);
 }
@@ -186,6 +199,11 @@ function miniCalendar(pending){
  return card
 }
 function dashboard(main){
+ const createActions=el('div',{class:'dashboard-create',role:'group','aria-label':'Crea in area professionale'});
+ for(const [kind,label,icon] of [['task','Nuova scadenza / attività','list'],['appointment','Nuovo appuntamento','calendar'],['note','Nuova nota','note']]){
+  createActions.append(el('button',{type:'button',class:'btn '+(kind==='task'?'primary':''),onclick:()=>taskForm(null,kind)},[ico(icon),label]));
+ }
+ main.append(createActions);
  main.classList.add('dashboard-page');
  const all=S.tasks.filter(t=>['task','appointment'].includes(t.kind));
  const pending=all.filter(t=>t.status!=='done');
@@ -235,10 +253,8 @@ function dashboard(main){
  quick.append(compose,actions,quickFileInput);
  NextDoFileUI.quickDrop(quick,files=>taskForm(null,'task',makeQuick(),{files,focus:'attachments'}),message=>msg(message,true));
  const extract=el('button',{type:'button',class:'extract-action',onclick:pasteForm},[ico('note'),el('span',{},[node('strong','','Incolla e crea scadenze'),node('small','','NextDo riconosce date e priorità; conferma prima di salvare')]),ico('chevron')]);
- const actionsCard=el('section',{class:'card bento-panel bento-actions'},[el('div',{class:'card-head'},[ico('plus'),node('h2','','Azioni rapide')])]);
- for(const [kind,label,icon] of [['task','Nuova attività','list'],['appointment','Nuovo appuntamento','calendar'],['note','Nuova nota','note']])actionsCard.append(el('button',{type:'button',class:'quick-link',onclick:()=>taskForm(null,kind)},[ico(icon),node('span','',label),ico('chevron')]));
- actionsCard.append(extract);
- const board=el('div',{class:'bento-grid'},[left,miniCalendar(pending),el('div',{class:'bento-stack bento-side'},[actionsCard,quick,dashboardPanel('Senza data','list',undated,()=>agendaOpen('undated'),'Nessuna attività senza data','bento-undated')])]);
+ quick.append(extract);
+ const board=el('div',{class:'bento-grid'},[left,miniCalendar(pending),el('div',{class:'bento-stack bento-side'},[quick,dashboardPanel('Senza data','list',undated,()=>agendaOpen('undated'),'Nessuna attività senza data','bento-undated')])]);
  const progress=el('section',{class:'card elegance-extra elegance-work-progress'},[node('h2','','Stato delle attività'),el('div',{class:'elegance-progress-grid'},[['Da fare',pending.filter(t=>t.status==='todo').length],['In corso',pending.filter(t=>t.status==='doing').length],['In attesa',pending.filter(t=>t.status==='waiting').length],['Da verificare',pending.filter(t=>t.status==='review').length]].map(([label,n])=>el('div',{},[node('span','sub',label),node('strong','',String(n)),el('progress',{value:String(n),max:String(Math.max(1,pending.length)),'aria-label':label})]))),toolbarProgress()]);
  function toolbarProgress(){return el('div',{class:'toolbar'},[btn(NextDoArchive.periodTitle(S.archiveSummary.period)+': '+S.archiveSummary.recent,()=>NextDoArchive.open(S.archiveSummary.period,'agenda'),'small'),btn('Avanzamenti progetti',()=>changeView('project-progress'),'small')])}
  main.append(progress);
@@ -309,7 +325,29 @@ function calendarExportForm(tasks){
  update();
 }
 function taskList(main,view){const tools=el('div',{class:'toolbar'});const search=input('q','Cerca testo, attività o note…');const csel=select('course',[['','Tutti i CdS'],...S.courses.map(c=>[String(c.id),c.code+' — '+c.name])]);const gsel=select('group',[['','Tutti i gruppi'],...S.groups.map(g=>[String(g.id),g.name])]);const status=select('status',[['','Tutti gli stati'],...Object.entries(statuses)]);const preset=select('preset',[['all','Tutte'],['review','Da verificare'],['urgent','Urgenti'],['overdue','Scadute / trascorse'],['today','Oggi'],['tomorrow','Domani'],['week','Prossimi 7 giorni'],['future','Oltre 7 giorni'],['undated','Senza data'],['done','Completate']],S.listPreset);search.value=S.searchTerm||'';for(const [control,label] of [[search,'Cerca attività'],[csel,'Filtra per CdS'],[gsel,'Filtra per gruppo'],[status,'Filtra per stato'],[preset,'Filtra per periodo o priorità']])control.setAttribute('aria-label',label);tools.append(search,csel,gsel,status,preset);if(S.dayFilter)tools.append(btn('Data: '+fmt(S.dayFilter)+' ×',()=>agendaOpen(),'small'));if(S.labelFilter)tools.append(btn('Etichetta: '+S.labelFilter+' ×',()=>changeView(view),'small'));if(['agenda','tasks','appointments','mine'].includes(view))tools.append(btn('Storico completo',()=>NextDoArchive.open('all',view==='agenda'?'agenda':view==='tasks'?'task':view==='appointments'?'appointment':'all'),'small'));if(view==='notes')tools.append(btn('+ Nota',()=>taskForm(null,'note'),'primary'));if(view==='tasks'&&S.me.role==='admin')tools.append(btn('Importa calendario Excel',calendarImportForm,'small'));if(view==='tasks'&&S.me.role==='admin')tools.append(btn('Email → Scadenze AI',emailIntakeForm,'small'));main.append(tools);const panel=el('section',{class:'card'});main.append(panel);function draw(){panel.replaceChildren();let tasks=S.tasks.filter(t=>view==='mine'?t.scope==='personal':view==='notes'?t.kind==='note':view==='archive'?t.status==='done':(view==='agenda'?['task','appointment'].includes(t.kind):t.kind===(view==='appointments'?'appointment':'task'))&&(t.status!=='done'||preset.value==='done'));tasks=tasks.filter(t=>(!search.value||(t.title+' '+t.description).toLowerCase().includes(search.value.toLowerCase()))&&(!csel.value||t.courses.some(c=>c.id==csel.value))&&(!gsel.value||t.group_id==gsel.value)&&(!status.value||t.status===status.value)&&(!S.labelFilter||(t.labels||[]).includes(S.labelFilter))&&agendaMatch(t,preset.value)&&(!S.dayFilter||dueDay(t)===S.dayFilter));panel.append(node('h2','',`${tasks.length} elementi`));if(tasks.some(canExportICS))panel.append(btn('Esporta ICS',()=>calendarExportForm(tasks),'small'));if(!tasks.length)panel.append(node('p','empty','Nessun elemento trovato'));tasks.sort(agendaOrder).forEach(t=>panel.append(taskrow(t)));if(['tasks','agenda'].includes(view)&&tasks.length)panel.append(el('details',{class:'list-analytics'},[node('summary','','Distribuzione per etichetta'),labelDistribution(tasks.filter(t=>t.status!=='done'))]))}for(const x of [search,csel,gsel,status,preset])x.addEventListener('input',draw);draw()}
-function modal(title){const back=el('div',{class:'modalback'}),box=el('div',{class:'modal'});box.append(node('h2','',title));back.append(box);back.addEventListener('click',e=>{if(e.target===back)back.remove()});document.body.append(back);return {back,box}}
+function modal(title){
+ const opener=document.activeElement;
+ const back=el('div',{class:'modalback'});
+ const box=el('div',{class:'modal',role:'dialog','aria-modal':'true','aria-label':title,tabindex:'-1'});
+ const close=()=>{if(nextDoCanDismissModal(back)){back.remove();if(opener?.isConnected)opener.focus()}};
+ box.append(node('h2','',title));
+ back.append(box);
+ back.addEventListener('click',e=>{if(e.target===back)close()});
+ box.addEventListener('keydown',e=>{
+  if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close();return}
+  if(e.key!=='Tab')return;
+  const controls=[...box.querySelectorAll('button,a[href],input,select,textarea,summary,[tabindex]')]
+   .filter(control=>!control.disabled&&control.tabIndex>=0&&control.getClientRects().length);
+  const target=e.shiftKey?controls.at(-1):controls[0];
+  const edge=e.shiftKey?controls[0]:controls.at(-1);
+  if(!target||document.activeElement===edge||!controls.includes(document.activeElement)){
+   e.preventDefault();(target||box).focus();
+  }
+ });
+ document.body.append(back);
+ box.focus({preventScroll:true});
+ return {back,box};
+}
 function checkboxes(title,values,selected=[]){const outer=el('div',{class:'full'}),region=el('div',{class:'checkboxes'});outer.append(node('label','label',title),region);for(const [v,l] of values){const cb=el('input',{type:'checkbox',value:String(v),checked:selected.includes(Number(v))});region.append(el('label',{},[cb,' '+l]))}return {outer,selected:()=>[...region.querySelectorAll('input:checked')].map(e=>Number(e.value))}}
 function nextDoMapLinks(query){
  query=String(query||'').trim();if(!query)return [];
@@ -319,7 +357,9 @@ function nextDoMapLinks(query){
 function taskForm(t=null,kind='task',suggestion=null,preferences={}){
  const editing=!!t;
  let currentId=t?.id||null;
- const {box,back}=modal(editing?'Modifica attività o nota':'Nuova attività o nota');
+ const titleByKind={task:'Scadenza / attività',appointment:'Appuntamento',note:'Nota'};
+ const formKind=t?.kind||kind;
+ const {box,back}=modal(editing?'Modifica '+(titleByKind[formKind]||'Attività').toLowerCase():({task:'Nuova scadenza / attività',appointment:'Nuovo appuntamento',note:'Nuova nota'}[formKind]||'Nuova attività'));
  const form=el('form',{class:'formgrid'});
  const title=input('title','Titolo',t?.title||suggestion?.title||'');
  const desc=el('textarea',{class:'field',name:'description',rows:'5'});
@@ -1087,9 +1127,28 @@ init().catch(e=>{$('app').replaceChildren(node('div','authbox','Errore di avvio:
 
 async function workMobileEditor(){
  const {box,back}=modal('NextDo Android · Professionale');
- const code=node('p','sub','Genera un codice monouso valido 5 minuti. Il dispositivo avrà accesso in sola lettura alle scadenze e agli appuntamenti visibili nel tuo account, per 30 giorni. L’associazione Viaggi non cambia.');
+ const code=node('p','sub','Il codice monouso dura 5 minuti. Il dispositivo associato accede all’agenda professionale per 30 giorni. Puoi autorizzare la gestione per ciascun dispositivo, con i permessi del tuo account.');
  const list=el('div');
- const refresh=async()=>{try{const devices=await api('/work-mobile/devices');list.replaceChildren();for(const d of devices){list.append(el('div',{class:'rowtask'},[node('div','taskmain',d.label+' · '+(d.revoked?'Revocato':d.expires*1000<=Date.now()?'Scaduto':'Attivo fino al '+new Date(d.expires*1000).toLocaleString('it-IT'))),...(!d.revoked?[btn('Revoca',async()=>{if(!confirm('Revocare questo dispositivo professionale?'))return;try{await api('/work-mobile/devices/'+encodeURIComponent(d.id)+'/revoke',{method:'POST'});await refresh()}catch(e){msg(e.message,true)}},'small')]:[])]))}}catch(e){msg(e.message,true)}};
+ const refresh=async()=>{
+  try{
+   const devices=await api('/work-mobile/devices');
+   list.replaceChildren();
+   for(const d of devices){
+    const path='/work-mobile/devices/'+encodeURIComponent(d.id);
+    const active=!d.revoked&&d.expires*1000>Date.now();
+    const status=d.revoked?'Revocato':active?'Attivo fino al '+new Date(d.expires*1000).toLocaleString('it-IT'):'Scaduto';
+    const row=el('div',{class:'rowtask'},[node('div','taskmain',d.label+' · '+status)]);
+    if(active)row.append(btn(d.can_create?'Disattiva gestione':'Consenti gestione',async()=>{
+     if(!d.can_create&&!confirm('Consentire a questo dispositivo di creare impegni individuali e gestire le voci professionali consentite dal tuo account?'))return;
+     try{await api(path+'/creation',{method:'POST',body:JSON.stringify({enabled:!d.can_create})});await refresh()}catch(e){msg(e.message,true)}
+    },'small'),btn('Revoca',async()=>{
+     if(!confirm('Revocare questo dispositivo professionale?'))return;
+     try{await api(path+'/revoke',{method:'POST'});await refresh()}catch(e){msg(e.message,true)}
+    },'small'));
+    list.append(row);
+   }
+  }catch(e){msg(e.message,true)}
+ };
  if(S.me.role==='admin')box.append(btn('Configura push Firebase',workPushEditor,'small'));
  box.append(code,btn('Genera codice',async()=>{try{const r=await api('/work-mobile/pair',{method:'POST'});const inputCode=el('input',{class:'field',value:r.code,readonly:'readonly'});code.replaceChildren(document.createTextNode('Codice monouso (5 minuti): '),inputCode);inputCode.select()}catch(e){msg(e.message,true)}},'primary'),list,btn('Chiudi',()=>back.remove(),'small'));await refresh();
 }

@@ -72,6 +72,11 @@ class MainActivity : ComponentActivity() {
     private var appearanceError by mutableStateOf("")
     private var privateAgenda by mutableStateOf<List<JSONObject>?>(null)
     private var privateSection by mutableStateOf("")
+    private var privateEditor by mutableStateOf<JSONObject?>(null)
+    private var showCreateMenu by mutableStateOf(false)
+    private var workCreateKind by mutableStateOf<String?>(null)
+    private var workEdit by mutableStateOf<JSONObject?>(null)
+    private var workCompleted by mutableStateOf<List<WorkItem>?>(null)
     private var privateProblem by mutableStateOf("")
     private var privateAlertsEnabled by mutableStateOf(false)
     private var openPersonalNotice by mutableStateOf(false)
@@ -103,8 +108,19 @@ class MainActivity : ComponentActivity() {
         task({
             val api=TravelApi(cfg.getString("url"))
             api.obj("/items"+if(id.isBlank())"" else "/"+segment(id),s,body)
-            api.obj("/items",s).arr("items")
-        }){privateAgenda=it;privateProblem="";PrivateAlerts.kick(this)}
+            try {
+                api.obj("/items",s).arr("items")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        }){
+            privateEditor=null
+            privateAgenda=it
+            privateProblem=if(it==null) "Impegno salvato. Aggiorna per ricaricare l’elenco." else ""
+            PrivateAlerts.kick(this)
+        }
     }
     private fun snoozePrivateItem(id:String,minutes:Int){
         val cfg=connection?:return
@@ -126,6 +142,128 @@ class MainActivity : ComponentActivity() {
             api.obj("/items",s).arr("items")
         }){privateAgenda=it;privateProblem="";PrivateAlerts.kick(this)}
     }
+    private data class AttachmentTarget(val owner:String,val itemId:String,val title:String,val expires:Long)
+    private var attachmentTarget by mutableStateOf<AttachmentTarget?>(null)
+    private var pendingAttachment by mutableStateOf<Uri?>(null)
+    private var itemAttachments by mutableStateOf<JSONObject?>(null)
+    private var attachmentMessage by mutableStateOf("")
+    private var reopenAttachmentEditor by mutableStateOf(false)
+
+    private val privateAttachmentPicker=registerForActivityResult(ActivityResultContracts.GetContent()){uri->
+        pendingAttachment=uri
+        reopenAttachmentEditor=uri!=null
+        if(uri==null)attachmentTarget=null
+    }
+
+    private fun choosePrivateAttachment(item:JSONObject){
+        val cfg=connection?:return
+        attachmentTarget=AttachmentTarget(timelineOwner(cfg),item.str("id"),item.str("title"),
+            android.os.SystemClock.elapsedRealtime()+5*60*1000)
+        pendingAttachment=null
+        privateAttachmentPicker.launch("*/*")
+    }
+
+    private fun matchingAttachment(item:JSONObject,cfg:JSONObject):Boolean {
+        val target=attachmentTarget?:return false
+        return target.owner==timelineOwner(cfg)&&target.itemId==item.str("id")&&target.title==item.str("title")&&
+            android.os.SystemClock.elapsedRealtime()<target.expires
+    }
+
+    private fun updatePrivateAttachment(itemId:String,action:(TravelApi,String,String)->Unit){
+        val cfg=connection?:return
+        val s=session
+        if(locked||s.isBlank()||busy)return
+        val path="/items/"+segment(itemId)+"/attachments"
+        task({
+            val api=TravelApi(cfg.str("url"))
+            action(api,s,path)
+            api.obj(path,s)
+        }){itemAttachments=it}
+    }
+
+    private fun uploadPrivateAttachment(item:JSONObject){
+        val uri=pendingAttachment?:return
+        val cfg=connection?:return
+        if(!matchingAttachment(item,cfg))return
+        updatePrivateAttachment(item.str("id")){api,s,path->
+            val name=contentResolver.query(uri,arrayOf(android.provider.OpenableColumns.DISPLAY_NAME),null,null,null)
+                ?.use{if(it.moveToFirst())it.getString(0) else null}?:error("Nome del file non disponibile")
+            val bytes=contentResolver.openInputStream(uri)?.use{readLimited(it,5*1024*1024)}
+                ?:error("File non disponibile")
+            api.call(path,s,upload=TravelUpload(name,bytes))
+            // The upload succeeded even if reloading the list requires another attempt.
+            withContextOnMainAfterUpload(uri)
+        }
+    }
+
+    private fun withContextOnMainAfterUpload(uri:Uri){
+        runOnUiThread {
+            if(pendingAttachment==uri){pendingAttachment=null;attachmentTarget=null;attachmentMessage="Allegato caricato"}
+        }
+    }
+
+    private fun openPrivateAttachment(itemId:String,attachment:JSONObject?,preview:Boolean){
+        val cfg=connection?:return
+        val s=session
+        if(locked||s.isBlank()||busy)return
+        val path="/items/"+segment(itemId)+"/attachments/"+(attachment?.str("id")?:"export")
+        val name=attachment?.str("name")?:"allegati-nextdo.zip"
+        val mime=attachment?.str("mime")?:"application/zip"
+        if(preview){
+            task({
+                val bytes=TravelApi(cfg.str("url")).call(path,s)
+                val page=renderPage(bytes,0)
+                Triple(bytes,page.first,page.second)
+            }){(bytes,count,image)->pdf=bytes;pdfName=name;pdfMessage="";pageCount=count;pageBitmap=image}
+        }else{
+            task({
+                val bytes=TravelApi(cfg.str("url")).call(path+"?download=true",s)
+                PdfExport.downloadFile(this,name,mime,bytes)
+            }){attachmentMessage="File salvato in Download/NextDo"}
+        }
+    }
+
+    @Composable private fun PrivateAttachments(item:JSONObject){
+        val id=item.str("id")
+        var deleting by remember(id){mutableStateOf<JSONObject?>(null)}
+        val metadata=itemAttachments
+        val enabled=!busy
+        Text("Allegati",style=MaterialTheme.typography.titleMedium)
+        if(attachmentMessage.isNotBlank())Text(attachmentMessage)
+        if(metadata!=null){
+            val format=java.text.NumberFormat.getNumberInstance(java.util.Locale.ITALIAN).apply{maximumFractionDigits=1}
+            val used=format.format(metadata.optLong("used")/(1024.0*1024))
+            val limit=format.format(metadata.optLong("limit")/(1024.0*1024))
+            Text("$used di $limit MB utilizzati nell’Area Personale",style=MaterialTheme.typography.bodySmall)
+            for(attachment in metadata.arr("items")){
+                Text(attachment.str("name"),fontWeight=FontWeight.SemiBold)
+                if(attachment.str("mime")=="application/pdf"){
+                    OutlinedButton(onClick={openPrivateAttachment(id,attachment,true)},enabled=enabled){Text("Apri PDF")}
+                }
+                Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                    TextButton(onClick={openPrivateAttachment(id,attachment,false)},enabled=enabled){Text("Scarica")}
+                    TextButton(onClick={deleting=attachment},enabled=enabled){Text("Elimina")}
+                }
+            }
+            if(metadata.arr("items").isNotEmpty())
+                TextButton(onClick={openPrivateAttachment(id,null,false)},enabled=enabled){Text("Esporta allegati ZIP")}
+        }
+        OutlinedButton(onClick={updatePrivateAttachment(id){_,_,_->}},enabled=enabled){Text("Aggiorna allegati")}
+        OutlinedButton(onClick={choosePrivateAttachment(item)},enabled=enabled){Text("Scegli file")}
+        if(pendingAttachment!=null&&connection?.let{matchingAttachment(item,it)}==true){
+            Button(onClick={uploadPrivateAttachment(item)},enabled=enabled){Text("Carica file selezionato")}
+        }
+        deleting?.let{attachment->
+            AlertDialog(onDismissRequest={deleting=null},title={Text("Eliminare l’allegato?")},
+                text={Text(attachment.str("name"))},
+                confirmButton={TextButton(onClick={
+                    deleting=null
+                    updatePrivateAttachment(id){api,s,path->api.call(path+"/"+attachment.str("id"),s,delete=true)}
+                },enabled=enabled){Text("Elimina")}},
+                dismissButton={TextButton(onClick={deleting=null}){Text("Annulla")}})
+        }
+    }
+
     private var appearancePhoto by mutableStateOf<Uri?>(null)
     private var appearancePhotoOwner=""
     private val appearancePicker=registerForActivityResult(ActivityResultContracts.GetContent()){uri->
@@ -402,7 +540,7 @@ class MainActivity : ComponentActivity() {
         authenticating = false
         pending?.cancel()
         locked = true; busy = false; connection = null; session = ""; trips = emptyList();travelAuthState=TravelAuthState.PIN_REQUIRED
-        personalAppearance=null;appearanceError="";privateAgenda=null;privateSection="";privateProblem=""
+        personalAppearance=null;appearanceError="";privateAgenda=null;privateSection="";privateProblem="";privateEditor=null;itemAttachments=null;attachmentMessage="";showCreateMenu=false;workCreateKind=null;workEdit=null;workCompleted=null
         workConnection=null;workAgenda=null;workDetail=null;workError="";workBusy=false
         editor = null; current = null; offlineMeta = null; offline = false; pendingExpenses=emptyList();queueProblem=""; closePdf(); error = ""
         section = "Home"; area=NextDoArea.HOME;workFilter="all";updateCaptureProtection()
@@ -647,7 +785,7 @@ class MainActivity : ComponentActivity() {
         if(offlineSyncBusy)return
         PrivateAlerts.disable(this);privateAlertsEnabled=false
         timelineFile=null;timelineTrip="";timelineScope=""
-        pendingZip=null;zipScope="";clearReceipt();pendingExpenses=emptyList()
+        pendingZip=null;zipScope="";clearReceipt();pendingExpenses=emptyList();attachmentTarget=null;pendingAttachment=null;reopenAttachmentEditor=false
         task({ synchronized(offlineGuard){vault.clear()} }) { lockLocal() }
     }
     private fun viewPdf(name: String) {
@@ -758,7 +896,7 @@ class MainActivity : ComponentActivity() {
                 val value=withContext(Dispatchers.IO){run()}
                 if(started==epoch&&!locked)done(value)
             } catch(e:CancellationException){throw e}
-            catch(e:Exception){if(started==epoch&&!locked){workAgenda=null;workDetail=null;workError=e.message?.take(200)?:"Connessione professionale non riuscita"}}
+            catch(e:Exception){if(started==epoch&&!locked){workAgenda=null;workCompleted=null;workDetail=null;workError=e.message?.take(200)?:"Connessione professionale non riuscita"}}
             finally{if(started==epoch)workBusy=false}
         }
     }
@@ -769,9 +907,62 @@ class MainActivity : ComponentActivity() {
             cfg
         }){workConnection=it;workAgenda=null;refreshAlertStatus()}
     }
-    private fun refreshWork(){
+    private fun refreshWork(includeCompleted:Boolean=false){
         val cfg=workConnection?:return
-        workTask({WorkApi(cfg.getString("url")).agenda(cfg.getString("token"))}){workAgenda=it}
+        val reloadArchive=includeCompleted && workCompleted!=null
+        workTask({
+            val api=WorkApi(cfg.getString("url"))
+            val token=cfg.getString("token")
+            api.agenda(token) to if(reloadArchive) api.agenda(token,completed=true).items else null
+        }){(open,completed)->
+            workAgenda=open
+            if(reloadArchive && area==NextDoArea.WORK)workCompleted=completed
+        }
+    }
+    private fun refreshWorkCompleted(){
+        val cfg=workConnection?:return
+        workTask({WorkApi(cfg.getString("url")).agenda(cfg.getString("token"),completed=true).items}){workCompleted=it}
+    }
+    private fun changeWork(change:(WorkApi,String)->Unit){
+        val cfg=workConnection?:return
+        val reloadArchive=workCompleted!=null
+        workTask({
+            val api=WorkApi(cfg.getString("url"))
+            val token=cfg.getString("token")
+            change(api,token)
+            try {
+                api.agenda(token) to if(reloadArchive) api.agenda(token,completed=true).items else null
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        }){result->
+            workEdit=null;workDetail=null
+            workAgenda=result?.first;workCompleted=result?.second
+            if(result==null)workError="Modifica salvata. Aggiorna per ricaricare l’agenda."
+            WorkAlerts.kick(this)
+        }
+    }
+    private fun createWork(body:JSONObject){
+        val cfg=workConnection?:return
+        workTask({
+            val api=WorkApi(cfg.getString("url"))
+            val token=cfg.getString("token")
+            api.create(token,body)
+            try {
+                api.agenda(token)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            }
+        }){
+            workCreateKind=null
+            workAgenda=it
+            if(it==null)workError="Impegno salvato. Aggiorna per ricaricare l’agenda."
+            WorkAlerts.kick(this)
+        }
     }
     private fun ackWork(id:Long,revision:String){
         val cfg=workConnection?:return
@@ -803,10 +994,11 @@ class MainActivity : ComponentActivity() {
             val revoked=try{WorkApi(cfg.getString("url")).revoke(cfg.getString("token"));true}catch(_:Exception){false}
             vault.remove("work_connection")
             revoked
-        }){revoked->workConnection=null;workAgenda=null;workDetail=null;refreshAlertStatus();workError=if(revoked)"" else "Dati locali rimossi. Revoca il dispositivo anche dal web."}
+        }){revoked->workConnection=null;workAgenda=null;workCompleted=null;workDetail=null;refreshAlertStatus();workError=if(revoked)"" else "Dati locali rimossi. Revoca il dispositivo anche dal web."}
     }
     private fun openArea(next:NextDoArea) {
         if(locked || busy) return
+        privateEditor=null;showCreateMenu=false;workCreateKind=null;workEdit=null;workCompleted=null
         closePdf(); current=null; editor=null; offline=false; section="Home"; error=""
         area=next
         if(next!=NextDoArea.PERSONAL)privateSection=""
@@ -817,6 +1009,7 @@ class MainActivity : ComponentActivity() {
         if(busy)return
         when {
             pdf!=null -> closePdf()
+            current!=null && section!="Home" -> {section="Home"}
             current!=null -> openArea(NextDoArea.TRIPS)
             area==NextDoArea.TRIPS -> openArea(NextDoArea.PERSONAL)
             area==NextDoArea.PERSONAL&&privateSection.isNotBlank() -> {privateSection=""}
@@ -871,17 +1064,67 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
-        LaunchedEffect(locked,area,workConnection){
-            if(!locked&&(area==NextDoArea.HOME||area==NextDoArea.WORK)&&workConnection!=null){
+        LaunchedEffect(locked,foreground,area,workConnection){
+            if(!locked&&foreground&&(area==NextDoArea.HOME||area==NextDoArea.WORK)&&workConnection!=null){
                 while(true){refreshWork();kotlinx.coroutines.delay(30000)}
+            }
+        }
+        LaunchedEffect(locked,session,reopenAttachmentEditor,foreground){
+            val cfg=connection
+            val wanted=attachmentTarget
+            if(!locked&&foreground&&session.isNotBlank()&&cfg!=null&&wanted!=null&&reopenAttachmentEditor){
+                if(wanted.owner!=timelineOwner(cfg)||android.os.SystemClock.elapsedRealtime()>=wanted.expires){
+                    attachmentTarget=null;pendingAttachment=null;reopenAttachmentEditor=false
+                }else{
+                    val started=epoch
+                    val token=session
+                    try{
+                        val items=withContext(Dispatchers.IO){TravelApi(cfg.str("url")).obj("/items",token).arr("items")}
+                        if(started==epoch&&!locked&&session==token){
+                            reopenAttachmentEditor=false
+                            val item=items.find{matchingAttachment(it,cfg)}
+                            if(item==null){attachmentTarget=null;pendingAttachment=null}
+                            else if(privateEditor?.str("id")!=wanted.itemId){
+                                openArea(NextDoArea.PERSONAL);privateSection=item.str("kind");privateAgenda=items;privateEditor=item
+                            }
+                        }
+                    }catch(e:CancellationException){throw e}
+                    catch(_:Exception){if(started==epoch&&!locked){reopenAttachmentEditor=false;error="Riapri l’impegno per caricare il file selezionato."}}
+                }
+            }
+        }
+        LaunchedEffect(locked,session,privateEditor?.str("id")){
+            itemAttachments=null;attachmentMessage=""
+            val cfg=connection
+            val id=privateEditor?.str("id").orEmpty()
+            if(!locked&&session.isNotBlank()&&cfg!=null&&id.isNotBlank()){
+                val token=session
+                try{
+                    val data=withContext(Dispatchers.IO){TravelApi(cfg.str("url")).obj("/items/"+segment(id)+"/attachments",token)}
+                    if(!locked&&session==token&&privateEditor?.str("id")==id)itemAttachments=data
+                }catch(e:CancellationException){throw e}
+                catch(_:Exception){if(!locked&&session==token)attachmentMessage="Allegati non disponibili. Usa Aggiorna allegati."}
             }
         }
         val t = current
         BackHandler(enabled=!locked&&(t!=null||area!=NextDoArea.HOME||pdf!=null)){backArea()}
-        if(!locked && (area==NextDoArea.WORK||area==NextDoArea.HOME)) workDetail?.let { detail -> WorkDetailDialog(detail,workBusy,{d->navigate(detail,d)},{action->reviewWork(detail,action)}){workDetail=null} }
+        if(!locked && (area==NextDoArea.WORK||area==NextDoArea.HOME)) workDetail?.let { detail ->
+            WorkDetailDialog(detail,workBusy,{directions->navigate(detail,directions)},{action->reviewWork(detail,action)},
+                {workEdit=detail;workDetail=null;workError=""},
+                {action,courseId->changeWork { api,token->api.action(token,detail.getLong("id"),detail.str("revision"),action,courseId) }}){workDetail=null}
+        }
+        if(!locked)workEdit?.let { detail ->
+            WorkEditDialog(detail,workBusy,workError,{body->changeWork { api,token->api.edit(token,detail.getLong("id"),body) }}){workEdit=null;workError=""}
+        }
         if(!locked && pdf != null) {
             PdfScreen()
             return
+        }
+        if(!locked && session.isNotBlank()) privateEditor?.let { item ->
+            PrivateItemEditor(item,personalAppearance,!busy,error,::savePrivateItem,::deletePrivateItem,::snoozePrivateItem,{PrivateAttachments(item)}){privateEditor=null;error=""}
+        }
+        if(!locked)workCreateKind?.let { kind ->
+            WorkCreateDialog(kind,workBusy,workError,::createWork){workCreateKind=null;workError=""}
         }
         if(!locked) editor?.let { e -> TravelEditDialog(e,busy,error,{editor=null;error=""},{submitEditor(e,it)}) }
         Scaffold(containerColor = Navy,
@@ -899,6 +1142,46 @@ class MainActivity : ComponentActivity() {
                             } else Text("NextDo", color=White, fontWeight=FontWeight.ExtraBold, fontSize=20.sp)
                             Text(if(locked) "ACCESSO PROTETTO" else area.subtitle, color=if(area==NextDoArea.WORK&&!locked) (if(eleganceStyle) Sand else Color(0xFF83B6FF)) else Teal, fontSize=10.sp, fontWeight=FontWeight.Bold)
                         }
+                        if(!locked && area in listOf(NextDoArea.HOME,NextDoArea.PERSONAL,NextDoArea.WORK)) {
+                            Box {
+                                IconButton(onClick={showCreateMenu=true},enabled=!busy) {
+                                    Icon(Icons.Default.Add,"Nuovo impegno",tint=Teal)
+                                }
+                                DropdownMenu(expanded=showCreateMenu,onDismissRequest={showCreateMenu=false}) {
+                                  if(area!=NextDoArea.WORK){
+                                    if(session.isBlank()) {
+                                        DropdownMenuItem(text={Text("Autorizza l’Area personale")},onClick={openArea(NextDoArea.TRIPS)})
+                                    } else {
+                                        for((kind,label) in listOf("deadline" to "Nuova scadenza personale", "appointment" to "Nuovo appuntamento personale", "task" to "Nuova attività o promemoria")) {
+                                            DropdownMenuItem(text={Text(label)},onClick={
+                                                if(area==NextDoArea.HOME)openArea(NextDoArea.PERSONAL)
+                                                showCreateMenu=false
+                                                error=""
+                                                privateEditor=JSONObject().put("kind",kind)
+                                            })
+                                        }
+                                    }
+                                  }
+                                  if(area!=NextDoArea.PERSONAL){
+                                    if(workAgenda?.canCreate==true){
+                                        for((kind,label) in listOf("task" to "Nuova scadenza / attività di lavoro", "appointment" to "Nuovo appuntamento di lavoro")){
+                                            DropdownMenuItem(text={Text(label)},onClick={
+                                                if(area==NextDoArea.HOME)openArea(NextDoArea.WORK)
+                                                showCreateMenu=false
+                                                workError=""
+                                                workCreateKind=kind
+                                            })
+                                        }
+                                    }else if(area==NextDoArea.WORK){
+                                        DropdownMenuItem(text={Text("Abilita la creazione in NextDo Web")},onClick={
+                                            showCreateMenu=false
+                                            workConnection?.str("url")?.takeIf{it.isNotBlank()}?.let{launchExternal(it)}
+                                        },enabled=workConnection!=null)
+                                    }
+                                  }
+                                }
+                            }
+                        }
                         if (!locked && (t!=null || area!=NextDoArea.HOME)) IconButton(onClick={backArea()},enabled=!busy) { Icon(Icons.Default.ArrowBack,"Indietro") }
                         if (!locked) IconButton(onClick={lockLocal()}) { Icon(Icons.Default.Lock,"Blocca") }
                     }
@@ -906,9 +1189,6 @@ class MainActivity : ComponentActivity() {
             },
             bottomBar = {
               Column {
-                if(!locked && pdf==null)Surface(color=Panel){
-                    TextButton(onClick={openAssistant()},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("ChatGPT Work",color=Teal)}
-                }
                 if(t != null && !locked && pdf == null) NavigationBar(containerColor=Panel) {
                     listOf("Home","Oggi","Prenota","PDF","Guide","Diario").forEach { label ->
                         val image = when(label) {
@@ -953,14 +1233,16 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     area==NextDoArea.TRIPS -> ConnectionScreen()
-                    area==NextDoArea.WORK -> WorkScreen(workConnection!=null,workAgenda,workBusy,workError,connection?.str("url").orEmpty(),{url,code->pairWork(url,code)},{refreshWork()},{id->loadWorkDetail(id)},{disconnectWork()},{id,rev->ackWork(id,rev)},workFilter)
+                    area==NextDoArea.WORK -> WorkScreen(workConnection!=null,workAgenda,workBusy,workError,connection?.str("url").orEmpty(),{url,code->pairWork(url,code)},{refreshWork(includeCompleted=true)},{id->loadWorkDetail(id)},{disconnectWork()},{id,rev->ackWork(id,rev)},workFilter,workCompleted,::refreshWorkCompleted)
                     area==NextDoArea.PERSONAL -> {
                         if(privateSection.isBlank())PersonalLanding(
                             !busy,personalAppearance,session.isNotBlank()&&personalAppearance!=null,appearanceError,
                             appearancePhoto!=null&&connection?.let{timelineOwner(it)==appearancePhotoOwner}==true,
                             {savePersonalAppearance(it)},{chooseAppearancePhoto()},{uploadAppearancePhoto()},
                             privateAgenda,{privateSection=it},privateAlertsEnabled,{togglePrivateAlerts()}, {connection?.str("url")?.takeIf{it.isNotBlank()}?.let{launchExternal(it)}}){openArea(NextDoArea.TRIPS)}
-                        else PrivateAgendaScreen(privateSection,privateAgenda,personalAppearance,session.isNotBlank()&&!busy,privateProblem,{privateSection=""},{refreshPrivateAgenda()},{id,body->savePrivateItem(id,body)},{id->deletePrivateItem(id)},{id,minutes->snoozePrivateItem(id,minutes)})
+                        else PrivateAgendaScreen(privateSection,privateAgenda,personalAppearance,session.isNotBlank()&&!busy,privateProblem,{privateSection=""},{refreshPrivateAgenda()},
+                            {item->error="";privateEditor=item},
+                            {item->savePrivateItem(item.str("id"),JSONObject().put("status","done").put("expected_due",item.opt("due_at")?:JSONObject.NULL))})
                     }
                     area==NextDoArea.SETTINGS -> SettingsLanding()
                     else -> NextDoDashboard(!busy,session.isNotBlank(),offlineMeta!=null,workAgenda,workConnection!=null,workBusy,workError,{filter->openArea(NextDoArea.WORK);workFilter=filter},{id->loadWorkDetail(id)},{refreshWork()}){openArea(it)}
@@ -994,7 +1276,7 @@ class MainActivity : ComponentActivity() {
             Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Elegance Dynamic",fontWeight=FontWeight.SemiBold)
-                    Text(if(eleganceStyle) "Anteprima attiva" else "Stile NextDo classico",color=Muted,fontSize=12.sp)
+                    Text(if(eleganceStyle) "Elegance Dynamic attivo" else "Stile NextDo classico",color=Muted,fontSize=12.sp)
                 }
                 Switch(checked=eleganceStyle,onCheckedChange={
                     eleganceStyle=it
@@ -1004,6 +1286,7 @@ class MainActivity : ComponentActivity() {
         }
         TravelCard("Assistente ChatGPT Work","Un’unica conversazione, configurata nelle impostazioni web dello stesso account.") {
             val base=workConnection?.str("url")?:connection?.str("url")
+            Action("Apri ChatGPT Work",!busy){openAssistant()}
             if(!base.isNullOrBlank())Action("Configura sul web",!busy){launchExternal(base)}
             Text("L’accesso a Work richiede Internet. Non vengono trasferiti PIN, documenti o credenziali.",color=Muted,fontSize=12.sp)
         }

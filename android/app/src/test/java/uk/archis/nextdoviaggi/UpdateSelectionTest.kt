@@ -23,4 +23,10 @@ class UpdateSelectionTest {
             error("Network unavailable")
         })
     }
+    @Test fun offersOnlyPublishedStableAndroidReleases() {
+        org.junit.Assert.assertTrue(isStableAndroidRelease("android-v0.3.0", draft=false, prerelease=false))
+        org.junit.Assert.assertFalse(isStableAndroidRelease("android-v0.3.0-test", draft=false, prerelease=false))
+        org.junit.Assert.assertFalse(isStableAndroidRelease("android-v0.3.0", draft=false, prerelease=true))
+        org.junit.Assert.assertFalse(isStableAndroidRelease("android-v0.3.0", draft=true, prerelease=false))
+    }
 }

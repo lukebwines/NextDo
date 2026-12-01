@@ -81,10 +81,10 @@ button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible,s
 .calendar-legend{display:flex;flex-wrap:wrap;gap:10px 12px;font-size:11px;color:var(--muted);border-top:1px solid var(--stroke);padding-top:12px;margin-top:10px}
 .calendar-legend>span{display:flex;gap:5px;align-items:center}
 .calendar-footer{display:flex;justify-content:space-between;align-items:center;gap:6px;margin-top:12px}
-.quick-link{width:100%;display:flex;gap:10px;align-items:center;background:var(--panel2);border:1px solid var(--stroke);border-radius:9px;color:var(--ink);text-align:left;padding:12px;margin:5px 0;font-weight:650}
-.quick-link:hover{border-color:var(--blue);background:var(--nd-hover)}.quick-link span{flex:1}.quick-link>.ico:first-child{color:var(--blue)}
-.bento-actions .extract-action{margin-top:10px;padding:11px 9px;background:var(--nd-soft);border-color:var(--stroke);color:var(--ink);border-radius:9px}
-.bento-actions .extract-action small{color:var(--muted)}
+.dashboard-create{display:flex;flex-wrap:wrap;gap:8px;margin-block:0 12px}
+.dashboard-create .btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px}
+.dash-quick .extract-action{margin-top:10px;padding:11px 9px;background:var(--nd-soft);border-color:var(--stroke);color:var(--ink);border-radius:9px}
+.dash-quick .extract-action small{color:var(--muted)}
 .bento-side .dash-quick{padding:15px}.dash-compose{background:var(--nd-soft);border-color:var(--stroke);color:var(--ink)}
 .bento-later{margin-top:15px}.bento-later .bento-list{grid-template-columns:repeat(3,minmax(0,1fr))}
 .dashboard-footer{display:flex;gap:9px;flex-wrap:wrap;margin-top:15px}
@@ -115,7 +115,17 @@ button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible,s
 .calendar-day-number:hover{background:var(--nd-hover)}.day.today .calendar-day-number{background:var(--blue);color:#06192d}
 .full-calendar .day .item{font-size:12px;white-space:normal;overflow-wrap:anywhere;text-align:left;background:var(--nd-soft);color:var(--ink);border:0;border-left:3px solid var(--amber);border-radius:5px;margin:4px 0;padding:6px;line-height:1.35;width:100%}
 .full-calendar .day .item.appointment{border-left-color:var(--blue)}.full-calendar .day .item.review{border-left-color:var(--purple)}.full-calendar .day .item.done{opacity:.65;text-decoration:line-through}
-.modal{background:var(--panel);border-color:var(--stroke);width:min(840px,100%);padding:24px}
+.modal{background:var(--panel);border-color:var(--stroke);width:min(840px,100%);padding:24px;max-height:calc(100dvh - 32px);overscroll-behavior:contain}
+.modal h2{line-height:1.25;overflow-wrap:anywhere}
+.modal .formgrid > *{min-width:0}
+.modal .formgrid .field{max-width:100%}
+@media(max-width:650px){
+ .modalback{padding:10px}
+ .modal{max-height:calc(100dvh - 20px)}
+ .modal .formgrid{grid-template-columns:minmax(0,1fr)}
+ .modal .formgrid input,.modal .formgrid select,.modal .formgrid textarea{font-size:16px}
+ .modal .actions .btn{min-height:44px}
+}
 .light .sidebar .name{color:var(--ink)}.light .sidebar .brand-sub{color:var(--muted)}
 .light .dashboard-page .card,.light .bento-list .dash-task-row{background:var(--panel);border-color:var(--stroke)}.light .bento-list .dash-task-row{border-left-color:var(--kind);background:var(--nd-soft)}
 .light .bento-metrics .metric .metric-icon{color:var(--accent)}
@@ -181,13 +191,11 @@ body.elegance-dynamic:not(.light) .travel-library-card,body.elegance-dynamic:not
 
 /* Additional restrained interactions; no external runtime dependencies. */
 body.elegance-dynamic:not(.light) .btn,
-body.elegance-dynamic:not(.light) .quick-link,
 body.elegance-dynamic:not(.light) .mini-day {transition:background-color .15s ease,border-color .15s ease}
 body.elegance-dynamic:not(.light) .personal-hub-card,
 body.elegance-dynamic:not(.light) .travel-library-card {border-radius:22px}
 @media(prefers-reduced-motion:reduce){
  body.elegance-dynamic:not(.light) .btn,
- body.elegance-dynamic:not(.light) .quick-link,
  body.elegance-dynamic:not(.light) .mini-day {transition:none}
 }
 
