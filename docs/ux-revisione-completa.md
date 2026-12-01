@@ -61,3 +61,10 @@ Registro locale cifrato di invii a NotificationManager, distinto per area e cons
 
 ## Ottava tranche – prestazioni liste
 Paginazione visuale di 50 elementi nelle liste professionali e personali, conteggi e operazioni sulla selezione completa, pagina professionale mantenuta dopo refresh e azzerata al cambio filtri. Richieste indipendenti di refresh in parallelo. Verifica Chromium con 511 righe sintetiche, ricerca dell'ultima e persistenza pagina. Resta il caricamento completo dei metadati professionali per calendario e statistiche: non dichiarare verificata la latenza su Raspberry con archivi di produzione molto grandi.
+
+## Nona tranche – protezione dei moduli e acquisizione testo
+- Creazione/modifica CdS e creazione gruppi: conferma di annullamento, campi obbligatori, blocco delle richieste ripetute e della chiusura durante il salvataggio, distinzione tra esito della scrittura e aggiornamento della vista.
+- Analisi email e rilevamento locale da testo: protezione durante la richiesta e conservazione della data senza orario nelle proposte. Aggiunto controllo Chromium sintetico per il rilevamento locale e l'annullamento della bozza.
+- Creazione/modifica progetti e assegnazioni CdS (colleghi e collaboratori Lists): protezione dell'annullamento e della scrittura; nessun cambiamento ai permessi o agli endpoint.
+- Sul commit 6b29ce9284576d0687fd05f7e40ca5eba8a3c507: API e regressioni Python/JavaScript, browser Chromium e compilazione/lint/test Android con assembleRelease riusciti. I commit successivi richiedono nuova verifica CI; gli esiti precedenti non certificano la nuova revisione.
+- Restano da verificare i percorsi residui della matrice di audit, la distribuzione dell'APK firmato e l'aggiornamento dell'ambiente effettivo. Non dichiarare pronto il rilascio sulla sola base della compilazione.
