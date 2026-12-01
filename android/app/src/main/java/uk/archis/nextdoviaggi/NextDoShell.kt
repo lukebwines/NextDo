@@ -90,6 +90,24 @@ private fun StatusTile(label:String,icon:ImageVector,accent:Color,modifier:Modif
 internal fun NextDoDashboard(enabled:Boolean,connected:Boolean,hasOffline:Boolean,agenda:WorkAgenda?,workConnected:Boolean,workBusy:Boolean,workError:String,openWork:(String)->Unit,onDetail:(Long)->Unit,onRefresh:()->Unit,open:(NextDoArea)->Unit) {
     Text("La tua dashboard",fontSize=29.sp,fontWeight=FontWeight.ExtraBold,color=ShellWhite)
     Text(ItalianDateTime.date(LocalDate.now()),color=ShellMuted,fontSize=14.sp)
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+        OutlinedButton(onClick={openWork("week")},enabled=enabled,modifier=Modifier.weight(1f)) {
+            Icon(Icons.Default.CalendarToday,null,Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Calendario")
+        }
+        OutlinedButton(onClick={open(NextDoArea.TRIPS)},enabled=enabled,modifier=Modifier.weight(1f)) {
+            Icon(Icons.Default.Flight,null,Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Viaggi")
+        }
+    }
+    agenda?.let { data ->
+        val todayCount=data.items.count { it.day==data.today }
+        TextButton(onClick={openWork("today")},enabled=enabled&&!workBusy) {
+            Text(if(todayCount==0) "Agenda di oggi" else "Oggi · $todayCount impegni",color=WorkBlue)
+        }
+    }
     if(MaterialTheme.colorScheme.primary==Color(0xFF68C9BC)&&agenda!=null){
         val today=runCatching{LocalDate.parse(agenda.today)}.getOrDefault(LocalDate.now())
         EleganceCalendar(agenda.items.map{t->EleganceCalendarItem(t.day,t.title,t.kind,t.status=="review"){onDetail(t.id)}},today,enabled&&!workBusy)
@@ -129,7 +147,6 @@ internal fun NextDoDashboard(enabled:Boolean,connected:Boolean,hasOffline:Boolea
             if(entries.size>limit)TextButton(onClick={limit+=20}){Text("Mostra altre "+minOf(20,entries.size-limit)+" voci")}
         }
         OutlinedButton(onClick={openWork("all")},enabled=enabled,modifier=Modifier.fillMaxWidth()){Text("Tutte le attività",color=WorkBlue)}
-        TextButton(onClick={openWork("week")},enabled=enabled,modifier=Modifier.fillMaxWidth()){Text("Agenda della settimana",color=WorkBlue)}
     }
     ShellCard("Personale","Il tuo spazio riservato",Icons.Default.Person,PrivateTeal,enabled,{open(NextDoArea.PERSONAL)}) {
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)){

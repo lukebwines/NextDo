@@ -27,3 +27,37 @@ assert.equal(professionale.result.isError, true);
 const write = await rpc('tools/call', {name: 'crea_scadenza', arguments: {}});
 assert.equal(write.error.code, -32602);
 console.log('NextDo Connect: 8 strumenti sintetici, errori di validazione e sola lettura verificati.');
+
+const env = {
+  CONNECT_UPSTREAM_ORIGIN: 'https://nextdo.example', CONNECT_OWNER_ID: 'synthetic-owner',
+  CONNECT_PERSONAL_READ: 'synthetic-personal', CONNECT_PROFESSIONAL_READ: 'synthetic-work',
+};
+const originalFetch = globalThis.fetch;
+const calls = [];
+globalThis.fetch = async (target, options) => {
+  calls.push({target, options});
+  return Response.json({items: [{title: 'Scadenza sintetica da NextDo'}]});
+};
+async function liveCall(owner, args, current = env) {
+  const request = new Request('https://connect.example/mcp', {method:'POST',
+    headers: owner ? {'oai-authenticated-user-id': owner} : {},
+    body: JSON.stringify({jsonrpc:'2.0', id: 2, method:'tools/call', params:{name:'elenca_scadenze', arguments:args}}),
+  });
+  return (await (await worker.fetch(request, current)).json()).result;
+}
+try {
+  assert.equal((await liveCall(null, {})).isError, true);
+  assert.equal((await liveCall('different-owner', {})).isError, true);
+  assert.equal(calls.length, 0);
+  const result = await liveCall('synthetic-owner', {area: 'professional', from: '2030-05-01'});
+  assert.equal(JSON.parse(result.content[0].text).source, 'NextDo');
+  assert.equal(calls[0].target.href, 'https://nextdo.example/api/connect/v1/elenca_scadenze?area=professional&from_date=2030-05-01');
+  assert.equal(calls[0].options.headers.Authorization, 'Bearer synthetic-work');
+  assert.equal(calls[0].options.redirect, 'error');
+  assert.equal((await liveCall('synthetic-owner', {}, {...env, CONNECT_PERSONAL_READ: ''})).isError, true);
+  assert.equal((await liveCall('synthetic-owner', {}, {...env, CONNECT_UPSTREAM_ORIGIN: 'http://nextdo.example'})).isError, true);
+  assert.equal(calls.length, 1);
+  globalThis.fetch = async () => new Response(null, {status: 401});
+  assert.match((await liveCall('synthetic-owner', {})).content[0].text, /revocata/);
+} finally { globalThis.fetch = originalFetch; }
+console.log('NextDo Connect: inoltro HTTPS, identità del Site e credenziali per area verificati.');

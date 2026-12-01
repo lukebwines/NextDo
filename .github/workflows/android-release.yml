@@ -1,11 +1,11 @@
 name: NextDo Android — release firmata
 on:
-  push:
-    branches: [main]
-    paths:
-      - 'android/app/build.gradle.kts'
   workflow_dispatch:
     inputs:
+      version:
+        description: "Versione stabile approvata, uguale a versionName"
+        required: true
+        type: string
       notes:
         description: "Novità della versione"
         required: true
@@ -17,13 +17,24 @@ concurrency:
   cancel-in-progress: false
 jobs:
   release:
-    if: github.ref == 'refs/heads/main' && (github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'Publish Android 0.2.18-test:'))
+    if: github.ref == 'refs/heads/main'
     permissions:
       contents: write
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+      - name: Verifica la versione approvata
+        env:
+          EXPECTED_VERSION: ${{ inputs.version }}
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, re
+          gradle = pathlib.Path('android/app/build.gradle.kts').read_text()
+          version = re.search(r'versionName\s*=\s*"([^"]+)"', gradle).group(1)
+          if not re.fullmatch(r'\d+\.\d+\.\d+', version) or version != os.environ['EXPECTED_VERSION']:
+              raise SystemExit('La versione approvata deve coincidere con la versione stabile nel repository')
+          PY
       - name: Verifica configurazione firma
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
@@ -61,7 +72,14 @@ jobs:
           "$tools/apksigner" sign --ks "$ks" --ks-key-alias nextdo-viaggi \
             --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEYSTORE_PASSWORD \
             --out dist/nextdo-viaggi.apk "$RUNNER_TEMP/nextdo-aligned.apk"
-          "$tools/apksigner" verify --verbose --print-certs dist/nextdo-viaggi.apk
+          certificate_report="$("$tools/apksigner" verify --print-certs dist/nextdo-viaggi.apk)"
+          signing_certificate="$(awk -F ': ' '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print $2}' <<< "$certificate_report")"
+          # Public certificate of the already distributed update channel.
+          expected_certificate="8e94b961b52ed42288bd5d689f4eacdd7809c6687b5739f080dd3a587ae631da"
+          if [[ "$signing_certificate" != "$expected_certificate" ]]; then
+            echo "::error::Certificato diverso dalla release Android già distribuita"
+            exit 1
+          fi
       - name: Genera metadati
         run: |
           python3 - <<'PY'
@@ -69,7 +87,7 @@ jobs:
           gradle = pathlib.Path("android/app/build.gradle.kts").read_text()
           version = re.search(r'versionName\s*=\s*"([^"]+)"', gradle).group(1)
           code = int(re.search(r'versionCode\s*=\s*(\d+)', gradle).group(1))
-          assert re.fullmatch(r'\d+\.\d+\.\d+(?:-test)?', version)
+          assert re.fullmatch(r'\d+\.\d+\.\d+', version)
           sha = hashlib.sha256(pathlib.Path("dist/nextdo-viaggi.apk").read_bytes()).hexdigest()
           pathlib.Path("dist/nextdo-viaggi.json").write_text(json.dumps({
               "packageName": "uk.archis.nextdoviaggi", "versionName": version,
@@ -84,10 +102,6 @@ jobs:
           RELEASE_NOTES: ${{ inputs.notes }}
         run: |
           set -euo pipefail
-          if [ "$GITHUB_EVENT_NAME" = push ]; then
-            test "$ANDROID_VERSION" = "0.2.18-test"
-            RELEASE_NOTES="Meteo compatto: cinque giornate, icone, previsioni complete espandibili e impostazioni raccolte nell’ingranaggio. Preferenze già salvate mantenute. Aggiornare prima NextDo Web 0.2.23-test."
-          fi
           tag="android-v$ANDROID_VERSION"
           if gh release view "$tag" >/dev/null 2>&1; then
             echo "::error::La versione esiste già. Incrementare versionCode e versionName."
@@ -95,4 +109,4 @@ jobs:
           fi
           gh release create "$tag" dist/nextdo-viaggi.apk dist/nextdo-viaggi.json \
             --target "$GITHUB_SHA" --title "NextDo Android $ANDROID_VERSION" \
-            --notes "$RELEASE_NOTES" --prerelease --latest=false
+            --notes "$RELEASE_NOTES" --latest

@@ -23,10 +23,10 @@ Non incollare questi valori in chat. Non inserirli in un file di testo nel repos
 
 ## 3. Prima release
 In Actions seleziona Android Viaggi — release firmata, Run workflow, branch main,
-inserisci le note della versione e avvia. Il workflow compila la variante release,
+inserisci il numero della versione stabile approvata e le relative note. Avvia il workflow dopo l’approvazione finale. Il workflow compila la variante release,
 firma con la chiave stabile, verifica l'APK, pubblica nextdo-viaggi.apk e
 nextdo-viaggi.json in una release android-v<versione>. Non sovrascrive tag esistenti.
-Le build pull request rimangono debug e non usano questi secrets.
+Le build delle pull request verificano la variante release senza usare questi secrets e senza distribuire APK. Il workflow di pubblicazione si avvia solo manualmente su main.
 Prima dell'installazione verificare che il workflow sia terminato con successo.
 
 ## 4. Installazione e aggiornamenti
