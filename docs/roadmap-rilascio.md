@@ -13,12 +13,12 @@ Baseline verificata su GitHub il 1 dicembre 2026. `main` è a `fdce73c`, con Web
 
 ## Verifiche eseguite sul ramo Web e Android
 
-- **Superate.** 167 prove API e di regressione con database temporanei. Copertura delle autorizzazioni per dispositivo, revoca, modifiche dal mobile osservate via Web, email, deduplicazione, archivio, allegati esistenti, viaggi e persistenza.
+- **Superate.** 168 prove API e di regressione con database temporanei. Copertura delle autorizzazioni per dispositivo, revoca, modifiche dal mobile osservate via Web, email, deduplicazione, archivio, allegati esistenti, viaggi e persistenza.
 - **Superate.** Suite reale in Chromium, con i moduli a 360 px nei temi Classico ed Elegance Dynamic. Verifiche sui percorsi della Dashboard, creazione, ricerca e completamento in Area Personale, permessi Kanban, archivio e meteo.
 - **Superate.** Smoke test della navigazione e del Worker email in Node.js. Controllo di coerenza delle dipendenze Python con `pip check`.
-- **Superate.** Compilazione Kotlin, lint, unit test e compilazione release in [GitHub Actions](https://github.com/lukebwines/NextDo/actions/runs/46674556531). La build locale si è fermata alla risoluzione di Android Gradle Plugin 8.7.3. Per la baseline pubblicata sono stati verificati hash e certificato. La firma della versione definitiva resta da effettuare.
-- **Collaudo allegati.** Dati sintetici per caricamento e lettura incrociati Web–mobile, autorizzazioni e quote, esportazione ZIP, eliminazione e recupero dei byte originali dal backup. Chromium copre anche il caricamento, download ed eliminazione dalla scheda Web.
-- **Sul Galaxy.** Verificare selettore file di sistema, eventuale sblocco al ritorno, sincronizzazione incrociata, PDF, notifiche, gesti e leggibilità a caratteri ingranditi.
+- **Superate.** Compilazione Kotlin, lint, unit test e compilazione release in [GitHub Actions](https://github.com/lukebwines/NextDo/actions/runs/46677822733). La build locale si è fermata alla risoluzione di Android Gradle Plugin 8.7.3. Per la baseline pubblicata sono stati verificati hash e certificato. La firma della versione definitiva resta da effettuare.
+- **Collaudo allegati.** Dati sintetici per caricamento e lettura incrociati Web–mobile, autorizzazioni e quote, esportazione ZIP, eliminazione e recupero dei byte originali dal backup. Chromium copre anche il caricamento, download ed eliminazione dalla scheda Web. I comandi della scheda Allegati sono stati verificati a 390 px con testo a 20 px in entrambi i temi.
+- **Sul Galaxy.** Emulatore assente nell’ambiente usato. Verificare selettore file di sistema, eventuale sblocco al ritorno, sincronizzazione incrociata, PDF, notifiche, gesti e leggibilità a caratteri ingranditi.
 - **Da completare separatamente.** Collaudo end-to-end del Site privato NextDo Connect. Il ramo Web e Android lascia le API sperimentali Connect nel ramo dedicato.
 
 ## Allegati agli impegni personali
