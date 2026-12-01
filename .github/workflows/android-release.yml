@@ -28,7 +28,7 @@ jobs:
     if: >-
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'push' && github.event.before == 'd6cc7a4f7de07bbe4210c61b61943e10946410d6' &&
+      (github.event_name == 'push' && github.event.before == 'ae600ecd96f38ce292e4eec971e2b461d64fd664' &&
       github.event.head_commit.message == 'Publish Android 0.2.19: stable approved release'))
     permissions:
       contents: write
@@ -116,7 +116,8 @@ jobs:
         if: github.event_name == 'push' || inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_NOTES: ${{ github.event_name == 'push' && 'Versione stabile: agenda professionale completa, allegati personali, interfaccia e aggiornamenti stabili. Aggiornare prima NextDo Web 0.2.25. NextDo Connect non attivo.' || inputs.notes }}
+          RELEASE_NOTES: >-
+            ${{ github.event_name == 'push' && 'Versione stabile: agenda professionale completa, allegati personali, interfaccia e aggiornamenti stabili. Aggiornare prima NextDo Web 0.2.25. NextDo Connect non attivo.' || inputs.notes }}
         run: |
           set -euo pipefail
           tag="android-v$ANDROID_VERSION"
