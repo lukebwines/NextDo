@@ -1175,7 +1175,7 @@ class MainActivity : ComponentActivity() {
                                   }
                                   if(area!=NextDoArea.PERSONAL&&area!=NextDoArea.TRIPS){
                                     if(workAgenda?.canCreate==true){
-                                        for((kind,label) in listOf("task" to "Nuova scadenza / attività di lavoro", "appointment" to "Nuovo appuntamento di lavoro")){
+                                        for((kind,label) in listOf("task" to "Nuova scadenza / attività di lavoro", "appointment" to "Nuovo appuntamento di lavoro", "note" to "Nuova nota professionale")){
                                             DropdownMenuItem(text={Text(label)},onClick={
                                                 if(area==NextDoArea.HOME)openArea(NextDoArea.WORK)
                                                 showCreateMenu=false

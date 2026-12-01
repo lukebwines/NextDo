@@ -103,15 +103,15 @@ internal fun NextDoDashboard(enabled:Boolean,connected:Boolean,hasOffline:Boolea
         }
     }
     agenda?.let { data ->
-        val todayCount=data.items.count { it.day==data.today }
+        val todayCount=data.items.count { it.kind!="note"&&it.day==data.today }
         TextButton(onClick={openWork("today")},enabled=enabled&&!workBusy) {
             Text(if(todayCount==0) "Agenda di oggi" else "Oggi · $todayCount impegni",color=WorkBlue)
         }
     }
     if(agenda!=null){
         val today=runCatching{LocalDate.parse(agenda.today)}.getOrDefault(LocalDate.now())
-        EleganceCalendar(agenda.items.map{t->EleganceCalendarItem(t.day,t.title,t.kind,t.status=="review"){onDetail(t.id)}},today,enabled&&!workBusy,onCreate=if(agenda.canCreate)onCreate else null)
-        EleganceWorkProgress(agenda,openWork,enabled&&!workBusy)
+        EleganceCalendar(agenda.items.filter{it.kind!="note"}.map{t->EleganceCalendarItem(t.day,t.title,t.kind,t.status=="review"){onDetail(t.id)}},today,enabled&&!workBusy,onCreate=if(agenda.canCreate)onCreate else null)
+        EleganceWorkProgress(agenda.copy(items=agenda.items.filter{it.kind!="note"}),openWork,enabled&&!workBusy)
     }
     ShellCard("Professionale","Agenda, scadenze e appuntamenti",Icons.Default.Work,WorkBlue,enabled,{open(NextDoArea.WORK)}) {
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)){
@@ -120,17 +120,17 @@ internal fun NextDoDashboard(enabled:Boolean,connected:Boolean,hasOffline:Boolea
         }
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)){
             StatusTile("Urgenti",Icons.Default.Warning,ShellSand,Modifier.weight(1f),agenda?.items?.count{it.urgent}?.toString()?:"—",enabled){openWork("urgent")}
-            StatusTile("Da verificare",Icons.Default.FactCheck,WorkBlue,Modifier.weight(1f),agenda?.items?.count{it.status=="review"}?.toString()?:"—",enabled){openWork("review")}
+            StatusTile("Da verificare",Icons.Default.FactCheck,WorkBlue,Modifier.weight(1f),agenda?.items?.count{it.kind!="note"&&it.status=="review"}?.toString()?:"—",enabled){openWork("review")}
         }
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)){
-            StatusTile("Da fare",Icons.Default.Checklist,WorkBlue,Modifier.weight(1f),agenda?.items?.count{it.status=="todo"}?.toString()?:"—",enabled){openWork("todo")}
-            StatusTile("Senza data",Icons.Default.EventBusy,ShellSand,Modifier.weight(1f),agenda?.items?.count{it.day.isBlank()}?.toString()?:"—",enabled){openWork("undated")}
+            StatusTile("Da fare",Icons.Default.Checklist,WorkBlue,Modifier.weight(1f),agenda?.items?.count{it.kind!="note"&&it.status=="todo"}?.toString()?:"—",enabled){openWork("todo")}
+            StatusTile("Senza data",Icons.Default.EventBusy,ShellSand,Modifier.weight(1f),agenda?.items?.count{it.kind!="note"&&it.day.isBlank()}?.toString()?:"—",enabled){openWork("undated")}
         }
         if(workError.isNotBlank())Text(workError,color=ShellSand,fontSize=12.sp)
         if(workConnected)TextButton(onClick=onRefresh,enabled=!workBusy&&enabled){Text("Aggiorna agenda")}
         Text(when{workBusy->"Aggiornamento agenda…";agenda!=null->"Ultima sincronizzazione: "+ItalianDateTime.dateTime(agenda.updated);workConnected->"Agenda non disponibile. Apri Lavoro per riprovare.";else->"Associa l’area professionale. I trattini non indicano assenza di impegni."},color=ShellMuted,fontSize=12.sp)
         agenda?.let{data->
-            val entries=orderedWork(data.items)
+            val entries=orderedWork(data.items.filter{it.kind!="note"})
             HorizontalDivider(color=ShellMuted.copy(alpha=.2f))
             Text("Attività aperte · "+entries.size,color=WorkBlue,fontWeight=FontWeight.Bold)
             if(entries.isEmpty())Text("Nessuna attività aperta",color=ShellMuted,fontSize=13.sp)
@@ -146,6 +146,7 @@ internal fun NextDoDashboard(enabled:Boolean,connected:Boolean,hasOffline:Boolea
             }
             if(entries.size>limit)TextButton(onClick={limit+=20}){Text("Mostra altre "+minOf(20,entries.size-limit)+" voci")}
         }
+        OutlinedButton(onClick={openWork("notes")},enabled=enabled,modifier=Modifier.fillMaxWidth()){Text("Note professionali",color=WorkBlue)}
         OutlinedButton(onClick={openWork("all")},enabled=enabled,modifier=Modifier.fillMaxWidth()){Text("Tutte le attività",color=WorkBlue)}
     }
     ShellCard("Personale","Il tuo spazio riservato",Icons.Default.Person,PrivateTeal,enabled,{open(NextDoArea.PERSONAL)}) {

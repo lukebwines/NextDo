@@ -353,3 +353,22 @@ def test_quick_reschedule_keeps_fields_and_checks_revision(tmp_path):
  web=next(t for t in c.get("/api/tasks").json() if t["id"]==tid)
  assert (web["title"],web["description"],web["due_at"],web["labels"],web["reminders"])==("Impegno sintetico","Fonte da conservare","2030-05-05",["Test"],[60])
  c.close()
+
+
+def test_professional_notes_opt_in_and_permissions(tmp_path):
+ c,h=init(tmp_path);m='/api/mobile/v1/work';p='/api/work-mobile'
+ tid=c.post('/api/tasks',headers=h,json={'title':'Nota Web','description':'testo','kind':'note'}).json()['id']
+ code=c.post(p+'/pair',headers=h).json()['code']
+ token=c.post(m+'/pair',json={'code':code}).json()['device_token'];headers={'Authorization':'Bearer '+token}
+ assert not any(t['id']==tid for t in c.get(m+'/agenda',headers=headers).json()['items'])
+ assert any(t['id']==tid and t['description']=='testo' for t in c.get(m+'/agenda?include_notes=true',headers=headers).json()['items'])
+ detail=c.get(m+'/agenda/'+str(tid),headers=headers).json()
+ body={'revision':detail['revision'],'title':'Nota modificata','description':'Testo aggiornato','priority':'normal','due_at':None}
+ assert c.post(m+'/agenda/'+str(tid)+'/edit',headers=headers,json=body).status_code==403
+ did=c.get(p+'/devices').json()[0]['id'];assert c.post(p+'/devices/'+did+'/creation',headers=h,json={'enabled':True}).status_code==200
+ assert c.post(m+'/agenda/'+str(tid)+'/edit',headers=headers,json=body).status_code==200
+ assert c.get('/api/tasks/'+str(tid)).json()['description']=='Testo aggiornato'
+ new={'request_id':'c'*32,'title':'Nota Android','kind':'note','description':'Testo'}
+ assert c.post(m+'/agenda',headers=headers,json=new).status_code==200
+ assert c.post(m+'/agenda',headers=headers,json={**new,'request_id':'d'*32,'due_at':'2030-01-01'}).status_code==400
+ c.close()

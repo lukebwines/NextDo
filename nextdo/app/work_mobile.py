@@ -104,8 +104,8 @@ def register(app,*,conn,user,csrf,accessible,tz,record,data_path,iso,create_task
   u=credentials(c,d["user_id"])
   if not secrets.compare_digest(d["password_hash"],digest(u["password"])):fail(401,"Credenziali cambiate")
   return u,d
- def allowed_task(c,u,tid):
-  t=c.execute("SELECT * FROM tasks WHERE id=? AND kind IN ('task','appointment')",(tid,)).fetchone()
+ def allowed_task(c,u,tid,include_notes=False):
+  t=c.execute("SELECT * FROM tasks WHERE id=? AND (kind IN ('task','appointment') OR (kind='note' AND ?))",(tid,include_notes)).fetchone()
   if not t or not accessible(c,u,t):fail(404,"Voce non disponibile")
   return t
  def course_actions(c,u,t):
@@ -118,7 +118,7 @@ def register(app,*,conn,user,csrf,accessible,tz,record,data_path,iso,create_task
   ]
  def require_management(c,req,tid,expected_revision):
   u,d=auth(c,req)
-  t=allowed_task(c,u,tid)
+  t=allowed_task(c,u,tid,True)
   if not can_create(c,d["id"]):fail(403,"Autorizza la gestione per questo dispositivo da NextDo Web")
   if expected_revision!=revision(t):fail(409,"Voce modificata: riapri la scheda")
   return u,t
@@ -257,8 +257,9 @@ def register(app,*,conn,user,csrf,accessible,tz,record,data_path,iso,create_task
    c.execute("BEGIN IMMEDIATE")
    u,d=auth(c,req)
    if not can_create(c,d["id"]):fail(403,"Autorizza la creazione per questo dispositivo da NextDo Web")
-   if b.kind not in ("task","appointment") or not b.title.strip():fail(400,"Tipo o titolo non valido")
+   if b.kind not in ("task","appointment","note") or not b.title.strip():fail(400,"Tipo o titolo non valido")
    if b.kind=="appointment" and not b.due_at:fail(400,"Inserire la data dell’appuntamento")
+   if b.kind=="note" and (b.due_at or b.reminders or b.recurrence!="none"):fail(400,"Le nuove note non hanno scadenze o promemoria")
    fields=b.model_dump(exclude={"request_id"})
    payload_hash=digest(json.dumps(fields,sort_keys=True))
    saved=c.execute("SELECT payload_hash,task_id FROM work_mobile_creations WHERE device_id=? AND request_id=?",(d["id"],b.request_id)).fetchone()
@@ -270,19 +271,19 @@ def register(app,*,conn,user,csrf,accessible,tz,record,data_path,iso,create_task
    record(c,u["id"],"mobile_create","task",result["id"])
    return result
  @app.get("/api/mobile/v1/work/agenda")
- def agenda(req:Request,after:int=0,completed:bool=False):
+ def agenda(req:Request,after:int=0,completed:bool=False,include_notes:bool=False):
   if after<0:fail(400,"Cursore non valido")
   with conn() as c:
    u,d=auth(c,req)
    now=datetime.now(tz);today=now.date();monday=today-timedelta(days=today.weekday())
    rows=[]
-   for t in c.execute("SELECT * FROM tasks WHERE id>? AND kind IN ('task','appointment') AND (status='done')=? ORDER BY id",(after,completed)):
+   for t in c.execute("SELECT * FROM tasks WHERE id>? AND (kind IN ('task','appointment') OR (kind='note' AND ?)) AND (status='done')=? ORDER BY id",(after,include_notes,completed)):
     if not accessible(c,u,t):continue
     day,instant=day_info(t["due_at"],tz)
     overdue=False
-    if day and not completed:
+    if day and not completed and t["kind"]!="note":
      overdue=day<today.isoformat() if not instant else datetime.fromisoformat(instant)<now
-    rows.append({"id":t["id"],"title":t["title"],"kind":t["kind"],"priority":t["priority"],"status":t["status"],"due_at":t["due_at"],"day":day,"instant":instant,"overdue":overdue,"updated_at":t["updated_at"],"revision":revision(t),"acknowledged":seen(c,u,t) is not None,**review_options(c,u,t)})
+    rows.append({"id":t["id"],"title":t["title"],"description":(t["description"] or "") if include_notes else "","kind":t["kind"],"priority":t["priority"],"status":t["status"],"due_at":t["due_at"],"day":day,"instant":instant,"overdue":overdue,"updated_at":t["updated_at"],"revision":revision(t),"acknowledged":seen(c,u,t) is not None,**review_options(c,u,t)})
     if len(rows)>200:break
    more=len(rows)>200;rows=rows[:200]
    projects=[]
@@ -297,7 +298,7 @@ def register(app,*,conn,user,csrf,accessible,tz,record,data_path,iso,create_task
  @app.get("/api/mobile/v1/work/agenda/{tid}")
  def detail(tid:int,req:Request):
   with conn() as c:
-   u,d=auth(c,req);t=allowed_task(c,u,tid)
+   u,d=auth(c,req);t=allowed_task(c,u,tid,True)
    management=can_create(c,d["id"])
    can_edit=management and workspace.can_write(c,u,t)
    per_course=t["completion_mode"]=="per_course" and c.execute("SELECT 1 FROM task_courses WHERE task_id=?",(tid,)).fetchone()
@@ -330,6 +331,7 @@ def register(app,*,conn,user,csrf,accessible,tz,record,data_path,iso,create_task
    c.execute("BEGIN IMMEDIATE")
    u,t=require_management(c,req,tid,b.revision)
    if not workspace.can_write(c,u,t):fail(403,"Modifica non autorizzata")
+   if t["kind"]=="note":fail(400,"La nota non può essere riprogrammata")
    if t["status"]=="done":fail(409,"Riaprire l’impegno prima di riprogrammarlo")
    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:\d{2})?)?",b.due_at) or not day_info(b.due_at,tz)[0]:
     fail(400,"Data non valida")

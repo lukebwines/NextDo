@@ -52,3 +52,6 @@ Tipo autonomo `note` nella tabella personale già esistente, senza nuova migrazi
 - Completamento e riapertura massivi per liste, progetti e pagina archivio. Limite 100, selezione esplicita, permessi, revisione e transazione atomica. Escluse voci da verificare, ricorrenze e completamento per singolo CdS. Nessuna eliminazione massiva introdotta.
 - Storico dei promemoria professionali effettivamente registrati dal server, con paginazione e lettura; controllo dei permessi correnti. Non è lo storico delle notifiche Android visualizzate, che resta da implementare. Nessuna modifica alla frequenza di elaborazione promemoria.
 - Versione dell'API build ricavata da config.yaml, incluso nell'immagine, evitando il numero fisso obsoleto.
+
+## Sesta tranche – note professionali Android
+Lettura esplicita compatibile con i client precedenti, ricerca per titolo e descrizione, creazione e modifica con autorizzazione del dispositivo. Le nuove note Android sono senza scadenza; quelle Web preesistenti conservano i dati originari. Separazione dalle metriche operative e dal calendario. Test API aggiuntivo; nessuna modifica alle notifiche push.
