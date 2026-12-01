@@ -70,6 +70,7 @@ internal fun workMatches(t:WorkItem,filter:String):Boolean=when(filter){
     "tasks"->t.kind=="task"
     "appointments"->t.kind=="appointment"
     "todo"->t.status=="todo"
+    "doing","waiting"->t.status==filter
     "urgent"->t.urgent
     "review"->t.status=="review"
     "late"->t.overdue&&t.kind=="task"
@@ -98,6 +99,7 @@ internal fun WorkScreen(connected:Boolean,agenda:WorkAgenda?,busy:Boolean,error:
     var chosen by remember{mutableStateOf("")}
     var query by remember{mutableStateOf("")}
     var offset by remember{mutableIntStateOf(0)}
+    var showStatusFilter by remember{mutableStateOf(false)}
     var visible by remember(filter,chosen,offset){mutableIntStateOf(50)}
     Text("Agenda professionale",fontSize=27.sp,fontWeight=FontWeight.ExtraBold)
     if(error.isNotBlank())Text(error,color=RedWork,fontSize=13.sp)
@@ -129,59 +131,71 @@ internal fun WorkScreen(connected:Boolean,agenda:WorkAgenda?,busy:Boolean,error:
     }
     OutlinedTextField(query,{query=it},label={Text("Cerca nell’agenda")},singleLine=true,modifier=Modifier.fillMaxWidth())
     if(filter!="done") {
-    WorkCard("Attività aperte"){ 
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-            OutlinedButton(onClick={filter="todo";chosen=""},modifier=Modifier.weight(1f)){Text("Da fare "+items.count{it.status=="todo"},fontSize=12.sp)}
-            OutlinedButton(onClick={filter="tasks";chosen=""},modifier=Modifier.weight(1f)){Text("Scadenze "+items.count{it.kind=="task"},fontSize=12.sp)}
-        }
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-            OutlinedButton(onClick={filter="appointments";chosen=""},modifier=Modifier.weight(1f)){Text("Appuntamenti "+items.count{it.kind=="appointment"},fontSize=12.sp)}
-            OutlinedButton(onClick={filter="all";chosen=""},modifier=Modifier.weight(1f)){Text("Tutte "+items.size,fontSize=12.sp)}
-        }
-    }
-    WorkCard("Settimana"){
-        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
-            TextButton(onClick={offset--;chosen="";filter="week"}){Text("‹")}
-            Text(ItalianDateTime.date(monday)+" – "+ItalianDateTime.date(sunday),fontSize=13.sp)
-            TextButton(onClick={offset++;chosen="";filter="week"}){Text("›")}
-        }
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(3.dp)){
-            for(i in 0L..6L){
-                val d=monday.plusDays(i);val ds=d.toString();val count=items.count{it.day==ds}
-                TextButton(onClick={chosen=if(chosen==ds)"" else ds;filter="week"},modifier=Modifier.weight(1f).clip(RoundedCornerShape(9.dp)).background(if(chosen==ds||ds==agenda.today)Blue.copy(alpha=.17f) else if(Blue==Color(0xFF68C9BC)) MaterialTheme.colorScheme.surfaceVariant else Color(0xFF203449)),contentPadding=PaddingValues(0.dp)){
-                    Column(horizontalAlignment=Alignment.CenterHorizontally){
-                        Text(d.format(DateTimeFormatter.ofPattern("EEE",Locale.ITALIAN)).take(3),fontSize=9.sp)
-                        Text(d.dayOfMonth.toString(),fontWeight=FontWeight.Bold,fontSize=14.sp)
-                        Text(count.toString(),color=MutedWork,fontSize=10.sp)
-                    }
+        Box {
+            TextButton(onClick={showStatusFilter=true}){Text("Filtra per stato")}
+            DropdownMenu(expanded=showStatusFilter,onDismissRequest={showStatusFilter=false}) {
+                for ((value,label) in listOf("all" to "Tutti gli aperti", "todo" to "Da fare", "doing" to "In corso", "waiting" to "In attesa", "review" to "Da verificare")) {
+                    DropdownMenuItem(text={Text(label)},onClick={filter=value;chosen="";showStatusFilter=false})
                 }
             }
         }
-        DateField("Vai a una data",chosen,{value->chosen=value;filter="week";if(value.isNotBlank())offset=java.time.temporal.ChronoUnit.WEEKS.between(LocalDate.parse(agenda.weekStart),LocalDate.parse(value).with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY))).toInt()},clearable=true,fallback=monday)
-        TextButton(onClick={offset=0;chosen="";filter="week"}){Text("Torna alla settimana corrente")}
-    }
-    WorkCard("Sempre in evidenza"){
-        val urgent=items.count{it.urgent}
-        val review=items.count{it.status=="review"}
-        val overdue=items.count{it.overdue&&it.kind=="task"}
-        val past=items.count{it.overdue&&it.kind=="appointment"}
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-            OutlinedButton(onClick={filter="urgent";chosen=""},modifier=Modifier.weight(1f),contentPadding=PaddingValues(5.dp)){Text("Urgenti "+urgent,color=SandWork,fontSize=12.sp)}
-            OutlinedButton(onClick={filter="review";chosen=""},modifier=Modifier.weight(1f),contentPadding=PaddingValues(5.dp)){Text("Da verificare "+review,color=SandWork,fontSize=12.sp)}
+        WorkCard("Attività aperte"){
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                OutlinedButton(onClick={filter="todo";chosen=""},modifier=Modifier.weight(1f)){Text("Da fare "+items.count{it.status=="todo"},fontSize=12.sp)}
+                OutlinedButton(onClick={filter="tasks";chosen=""},modifier=Modifier.weight(1f)){Text("Scadenze "+items.count{it.kind=="task"},fontSize=12.sp)}
+            }
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                OutlinedButton(onClick={filter="appointments";chosen=""},modifier=Modifier.weight(1f)){Text("Appuntamenti "+items.count{it.kind=="appointment"},fontSize=12.sp)}
+                OutlinedButton(onClick={filter="all";chosen=""},modifier=Modifier.weight(1f)){Text("Tutte "+items.size,fontSize=12.sp)}
+            }
         }
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-            OutlinedButton(onClick={filter="late";chosen=""},modifier=Modifier.weight(1f),contentPadding=PaddingValues(5.dp)){Text("Scadute "+overdue,color=RedWork,fontSize=12.sp)}
-            OutlinedButton(onClick={filter="past";chosen=""},modifier=Modifier.weight(1f),contentPadding=PaddingValues(5.dp)){Text("App. trascorsi "+past,fontSize=12.sp)}
+        WorkCard("Settimana"){
+            Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
+                TextButton(onClick={offset--;chosen="";filter="week"}){Text("‹")}
+                Text(ItalianDateTime.date(monday)+" – "+ItalianDateTime.date(sunday),fontSize=13.sp)
+                TextButton(onClick={offset++;chosen="";filter="week"}){Text("›")}
+            }
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(3.dp)){
+                for(i in 0L..6L){
+                    val d=monday.plusDays(i);val ds=d.toString();val count=items.count{it.day==ds}
+                    TextButton(onClick={chosen=if(chosen==ds)"" else ds;filter="week"},modifier=Modifier.weight(1f).clip(RoundedCornerShape(9.dp)).background(if(chosen==ds||ds==agenda.today)Blue.copy(alpha=.17f) else if(Blue==Color(0xFF68C9BC)) MaterialTheme.colorScheme.surfaceVariant else Color(0xFF203449)),contentPadding=PaddingValues(0.dp)){
+                        Column(horizontalAlignment=Alignment.CenterHorizontally){
+                            Text(d.format(DateTimeFormatter.ofPattern("EEE",Locale.ITALIAN)).take(3),fontSize=9.sp)
+                            Text(d.dayOfMonth.toString(),fontWeight=FontWeight.Bold,fontSize=14.sp)
+                            Text(count.toString(),color=MutedWork,fontSize=10.sp)
+                        }
+                    }
+                }
+            }
+            DateField("Vai a una data",chosen,{value->chosen=value;filter="week";if(value.isNotBlank())offset=java.time.temporal.ChronoUnit.WEEKS.between(LocalDate.parse(agenda.weekStart),LocalDate.parse(value).with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY))).toInt()},clearable=true,fallback=monday)
+            TextButton(onClick={offset=0;chosen="";filter="week"}){Text("Torna alla settimana corrente")}
         }
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
-            OutlinedButton(onClick={filter="all";chosen=""},modifier=Modifier.weight(1f)){Text("Tutte "+items.size,fontSize=12.sp)}
-            OutlinedButton(onClick={filter="undated";chosen=""},modifier=Modifier.weight(1f)){Text("Senza data "+items.count{it.day.isBlank()},fontSize=12.sp)}
+        WorkCard("Sempre in evidenza"){
+            val urgent=items.count{it.urgent}
+            val review=items.count{it.status=="review"}
+            val overdue=items.count{it.overdue&&it.kind=="task"}
+            val past=items.count{it.overdue&&it.kind=="appointment"}
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                OutlinedButton(onClick={filter="urgent";chosen=""},modifier=Modifier.weight(1f),contentPadding=PaddingValues(5.dp)){Text("Urgenti "+urgent,color=SandWork,fontSize=12.sp)}
+                OutlinedButton(onClick={filter="review";chosen=""},modifier=Modifier.weight(1f),contentPadding=PaddingValues(5.dp)){Text("Da verificare "+review,color=SandWork,fontSize=12.sp)}
+            }
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                OutlinedButton(onClick={filter="late";chosen=""},modifier=Modifier.weight(1f),contentPadding=PaddingValues(5.dp)){Text("Scadute "+overdue,color=RedWork,fontSize=12.sp)}
+                OutlinedButton(onClick={filter="past";chosen=""},modifier=Modifier.weight(1f),contentPadding=PaddingValues(5.dp)){Text("App. trascorsi "+past,fontSize=12.sp)}
+            }
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+                OutlinedButton(onClick={filter="all";chosen=""},modifier=Modifier.weight(1f)){Text("Tutte "+items.size,fontSize=12.sp)}
+                OutlinedButton(onClick={filter="undated";chosen=""},modifier=Modifier.weight(1f)){Text("Senza data "+items.count{it.day.isBlank()},fontSize=12.sp)}
+            }
         }
     }
-    }
-    val label=when(filter){"done"->"Archivio · Completati";"tasks"->"Scadenze e attività";"appointments"->"Appuntamenti";"todo"->"Da fare";"urgent"->"Urgenti";"review"->"Da verificare";"late"->"Scadute";"past"->"Appuntamenti trascorsi";"all"->"Tutte le voci aperte";"undated"->"Senza data";else->ItalianDateTime.date(chosen).ifBlank{"Scadenze e appuntamenti della settimana"}}
+    val label=when(filter){"done"->"Archivio · Completati";"today"->"Impegni di oggi";"doing"->"In corso";"waiting"->"In attesa";"tasks"->"Scadenze e attività";"appointments"->"Appuntamenti";"todo"->"Da fare";"urgent"->"Urgenti";"review"->"Da verificare";"late"->"Scadute";"past"->"Appuntamenti trascorsi";"all"->"Tutte le voci aperte";"undated"->"Senza data";else->ItalianDateTime.date(chosen).ifBlank{"Scadenze e appuntamenti della settimana"}}
     val shown=orderedWork((if(filter=="done")completedItems.orEmpty() else items).filter{item ->
-        val matchesFilter=if(filter=="week")inWeek(item)&&(chosen.isBlank()||item.day==chosen) else workMatches(item,filter)
+        val matchesFilter=when(filter){
+            "week"->inWeek(item)&&(chosen.isBlank()||item.day==chosen)
+            "today"->item.day==agenda.today
+            else->workMatches(item,filter)
+        }
         matchesFilter && item.title.contains(query.trim(),ignoreCase=true)
     })
     Text(label+" · "+shown.size,fontSize=18.sp,fontWeight=FontWeight.Bold)
