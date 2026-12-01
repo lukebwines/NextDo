@@ -391,6 +391,23 @@ def tasks(req:Request,course_id:Optional[int]=None,group_id:Optional[int]=None,s
   sql+=' ORDER BY CASE WHEN t.status="done" THEN 1 ELSE 0 END,t.due_at IS NULL,t.due_at,t.id DESC'
   visible=(t for t in c.execute(sql,params) if accessible(c,u,t))
   return [taskdetail(c,t,u) for _,t in zip(range(500),visible)]
+@app.get('/api/search/work')
+def work_search(req:Request,q:str='',after:int=0):
+ u=user(req)
+ if after<0 or len(q)>250:err(400,'Ricerca non valida')
+ def normalized(value):
+  return ''.join(x for x in unicodedata.normalize('NFD',str(value or '').casefold()) if not unicodedata.combining(x))
+ query=normalized(q.strip())
+ if not query:return {'items':[],'next_after':None}
+ with conn() as c:
+  found=[]
+  for t in c.execute('SELECT * FROM tasks WHERE id>? ORDER BY id',(after,)):
+   if not accessible(c,u,t):continue
+   if query not in normalized(t['title']+' '+(t['description'] or '')):continue
+   found.append({'id':t['id'],'title':t['title'],'kind':t['kind'],'status':t['status'],'due_at':t['due_at']})
+   if len(found)>50:break
+  return {'items':found[:50],'next_after':found[49]['id'] if len(found)>50 else None}
+
 @app.post('/api/tasks')
 def task_create(b:TaskIn,req:Request):
  u=user(req);csrf(req)

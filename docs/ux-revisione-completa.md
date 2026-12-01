@@ -1,0 +1,31 @@
+# Revisione complessiva NextDo – ramo candidato Web 0.2.27
+
+Baseline: Web 0.2.26, Android 0.2.19, commit 7a9a47b0b9738251c555706fdc80d95ced09e9cb.
+
+## Prima tranche – implementazioni nel ramo
+- Mini calendario Dashboard → giorno nel Calendario, con ritorno esplicito dall’Agenda.
+- Ricerca professionale per titolo/descrizione di attività, appuntamenti e note, comprese le completate, oltre la finestra Dashboard di 500 voci; paginazione e autorizzazioni server. Ricerca personale separata, dopo PIN, anche dal viaggio.
+- Creazione universale con contesto del progetto; nuova voce personale senza abbandonare il viaggio.
+- Avvisi operativi dalla campanella (non uno storico push), accesso separato alle impostazioni.
+- Conservazione della data senza ora, conferma di annullamento per i moduli principali e blocco chiusura durante il salvataggio professionale.
+- Filtri archivio mantenuti durante refresh, accesso al prossimo viaggio.
+- Test API e percorsi Chromium; esiti da verificare prima di qualsiasi rilascio.
+
+## Audit residuo e criteri di accettazione
+| Percorso | Criterio | Stato |
+|---|---|---|
+| Navigazione | ritorno coerente da tutte le sottosezioni; preservare ricerca e filtri | Parziale |
+| Agenda | stato, tipologia e periodo coerenti; nessuna voce persa; azioni rapide | Parziale |
+| Dashboard | conteggi corrispondenti alle liste anche oltre 500 voci | Da completare |
+| Email | verifica, completamento e riclassificazione con fonte e allegati conservati | Da collaudare |
+| Progetti e CdS | contesto e permessi coerenti in ogni ingresso; operazioni massive | Da completare |
+| Moduli | protezione bozze, validazione, riscontro di errori e retry, tutti i moduli | Parziale |
+| Archivio | recupero, filtri, riapertura, protezione cancellazioni | Parziale |
+| Notifiche | storico reale distinto da riepilogo, presa visione e canali | Da progettare |
+| Personale | privacy, ricerca, scadenze, appuntamenti, note autonome | Parziale; note autonome richiedono API/Android |
+| Viaggi | accesso, ritorno al contesto, documenti originali, offline e spese | Da collaudare |
+| Android | calendario indipendente dal tema, inserimento per giorno, note, ricerca e riprogrammazione | Da completare |
+| Accessibilità | Chromium 360/390/desktop, font aumentato, tastiera, entrambi i temi | Da collaudare |
+| Sicurezza e rilascio | test autorizzazioni, backup, rollback e collaudo fisico | Bloccante |
+
+Non pubblicare aggiornamenti intermedi. NextDo Connect non attivo; nessun deploy o modifica del database di produzione. Non considerare concluso l’audit o stabile il candidato prima della verifica del percorso completo.

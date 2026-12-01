@@ -186,8 +186,19 @@ def main():
      assert dashboard_page.locator('.rowtask',has_text='Dashboard today synthetic').count()==0
      dashboard_page.get_by_role('button',name='Dashboard',exact=True).click()
      dashboard_page.locator('.mini-day.today').click()
-     assert dashboard_page.locator('.rowtask',has_text='Dashboard today synthetic').count()==1
-     assert dashboard_page.locator('.rowtask',has_text='Dashboard tomorrow synthetic').count()==0
+     cal=dashboard_page.locator('.interactive-calendar')
+     assert cal.get_by_label('Vista calendario').input_value()=='day'
+     assert cal.get_by_label('Vai alla data').input_value()==date.today().isoformat()
+     assert cal.locator('.calendar-event-row',has_text='Dashboard today synthetic').count()==1
+     assert cal.locator('.calendar-event-row',has_text='Dashboard tomorrow synthetic').count()==0
+     cal.get_by_role('button',name='Apri agenda del giorno').click()
+     dashboard_page.get_by_role('button',name='← Torna al calendario').click()
+     assert cal.get_by_label('Vai alla data').input_value()==date.today().isoformat()
+     dashboard_page.get_by_label('Cerca impegni professionali').fill('Dashboard private note')
+     dashboard_page.get_by_label('Cerca impegni professionali').press('Enter')
+     search_dialog=dashboard_page.get_by_role('dialog',name='Ricerca · Area Professionale')
+     search_dialog.get_by_role('button',name='Dashboard private note',exact=False).wait_for()
+     search_dialog.get_by_role('button',name='Chiudi',exact=True).click()
      dashboard_page.get_by_role('button',name='Impostazioni',exact=True).click()
      dashboard_page.locator('.settings-link',has_text='Profilo e preferenze').click()
      assert dashboard_page.locator('.settings-content',has_text='Il mio profilo').count()==1
@@ -340,6 +351,18 @@ def main():
      personal_dialog.wait_for(state='detached')
      weather_page.get_by_role('button',name='Apri Viaggi',exact=True).click()
      weather_page.get_by_role('button',name='Apri viaggio Synthetic weather compact',exact=True).click()
+     weather_page.locator('.weather-widget').wait_for()
+     weather_page.get_by_label('Cerca impegni personali').fill('Private calendar synthetic')
+     weather_page.get_by_label('Cerca impegni personali').press('Enter')
+     search_dialog=weather_page.get_by_role('dialog',name='Ricerca · Area Personale')
+     search_dialog.get_by_role('button',name='Private calendar synthetic',exact=False).wait_for()
+     search_dialog.get_by_role('button',name='Chiudi',exact=True).click()
+     weather_page.get_by_role('button',name='Crea impegno',exact=True).click()
+     weather_page.get_by_role('dialog',name='Crea impegno · Area Personale').get_by_role('button',name='Nuova attività o promemoria').click()
+     personal_dialog.get_by_label('Titolo',exact=True).fill('Created while in trip')
+     personal_dialog.get_by_role('button',name='Salva',exact=True).click()
+     personal_dialog.wait_for(state='detached')
+     assert weather_page.locator('.weather-widget').is_visible()
      card=weather_page.locator('.weather-widget')
      card.locator('.weather-temperature',has_text='13°C').wait_for()
      assert card.locator('.weather-compact-day').count()==5

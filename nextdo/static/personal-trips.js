@@ -2,6 +2,7 @@
 const NextDoPersonal=(()=>{
  let generation=0,timer=null,keepAliveTimer=null,main=null,trip=null,selected='',tab='panoramica',busy=false,section='home',templates=[],focusBooking='',unlocked=false,lastActivity=0;
  const path='/personal';
+ const kinds=[['task','Attività e promemoria','note'],['deadline','Scadenze','bell'],['appointment','Appuntamenti','calendar']];
  let personalCalendarState=null,activeCreate=null,pendingCreate=null;
  let pendingReminderLink=new URLSearchParams(location.search).get('nextdo')==='reminders';
  const clone=x=>JSON.parse(JSON.stringify(x));
@@ -68,6 +69,82 @@ const NextDoPersonal=(()=>{
    unlocked=true;if(pendingReminderLink){section='task';pendingReminderLink=false}resetTimer();await overview(root,token);
   }catch(e){if(token===generation)root.replaceChildren(paragraph(e.message))}
  }
+  function editItem(kind,item={},options={}){
+   const token=generation;
+   if(!unlocked||busy||S.view!=='personal')return;
+   const createLabels={task:'Nuova attività o promemoria',deadline:'Nuova scadenza personale',appointment:'Nuovo appuntamento personale'};
+   const {box,back}=modal(item.id?'Modifica impegno':createLabels[kind]);back.setAttribute('data-personal-modal','');
+   const title=input('title','Titolo',item.title||''),desc=el('textarea',{class:'field',rows:'5',value:item.description||''});title.maxLength=250;
+   const day=input('date','',String(item.due_at||'').slice(0,10),'date'),clock=input('time','',String(item.due_at||'').slice(11,16),'time');
+   const type=select('kind',kinds.map(([k,l])=>[k,l]),item.kind||kind);
+   const status=select('status',[['review','Da verificare'],['todo',item.status==='review'?'Conferma · Da fare':'Da fare'],['done',item.status==='review'?'Conferma e completa':'Completato']],item.status||'todo');
+   const priority=select('priority',[['low','Bassa'],['normal','Normale'],['high','Alta'],['urgent','Urgente']],item.priority||'normal');
+   const repeat=select('recurrence',[['none','Mai'],['daily','Ogni giorno'],['weekly','Ogni settimana'],['monthly','Ogni mese'],['yearly','Ogni anno']],item.recurrence||'none');
+   const commit=btn('Salva',async()=>{if(busy||token!==generation)return;if(!title.value.trim()){msg('Inserisci il titolo',true);title.focus();return}if(item.status==='review'&&status.value==='done'&&!confirm('Confermare e completare questo impegno?'))return;busy=true;try{
+    const due=day.value?(day.value+(clock.value?'T'+clock.value+':00':'')):null;
+    if(clock.value&&!day.value)throw Error('Inserisci anche la data');
+    await api(path+'/items'+(item.id?'/'+item.id:''),{method:'POST',body:JSON.stringify({title:title.value,description:desc.value,kind:type.value,due_at:due,status:status.value,priority:priority.value,recurrence:type.value==='task'&&due?repeat.value:'none',expected_due:item.due_at??null})});
+    back.remove();if(token===generation){if(!options.stay)section=type.value;if(section!=='trips')render(main);else msg('Impegno salvato')}
+   }catch(e){if(token===generation)report(e)}finally{busy=false}},'primary');
+   const advanced=el('details',{class:'personal-appearance-details',...(item.id?{open:''}:{})},[node('summary','','Impostazioni avanzate'),field('Tipo',type),field('Ripetizione (solo attività con data)',repeat),field('Stato',status),field('Priorità',priority),field('Descrizione / email originale',desc)]);
+   box.append(field('Titolo',title),field('Data',day),field('Ora (facoltativa)',clock),advanced,toolbar(commit,btn('Annulla',()=>{if(nextDoCanDismissModal(back))back.remove()},'small')));
+   if(item.id&&item.status!=='done')box.append(btn('Riprogramma',()=>{if(nextDoCanDismissModal(back)){back.remove();rescheduleItem(item)}},'small'));
+   if(item.id){
+    const endpoint=path+'/items/'+item.id+'/attachments';
+    const panel=el('section',{class:'card personal-attachments'},[node('h3','','Allegati')]);
+    const contents=el('div',{'aria-live':'polite'},[paragraph('Caricamento…')]);
+    panel.append(contents);
+    box.append(panel);
+    const active=()=>token===generation&&back.isConnected;
+    const size=bytes=>new Intl.NumberFormat('it-IT',{maximumFractionDigits:1}).format(bytes/1024)+' KB';
+    const link=(url,label,preview=false)=>el('a',{class:'btn small',href:'api'+url,text:label,
+     ...(preview?{target:'_blank',rel:'noopener noreferrer'}:{download:''})});
+    async function change(url,method,body){
+     if(busy||!active())return;
+     busy=true;
+     try{await api(url,{method,body});await read()}catch(e){if(active())report(e)}
+     finally{busy=false}
+    }
+    async function read(){
+     try{
+      const data=await api(endpoint);
+      if(!active())return;
+      const picker=el('input',{type:'file',accept:data.accept,class:'field'});
+      const rows=data.items.map(a=>{
+       const url=endpoint+'/'+a.id;
+       return el('div',{class:'personal-attachment-row'},[
+        node('strong','',a.name),paragraph(size(a.size)),
+        toolbar(...(a.mime==='application/pdf'?[link(url,'Apri PDF',true)]:[]),link(url+'?download=true','Scarica'),
+         btn('Elimina allegato',()=>{if(confirm('Eliminare '+a.name+'?'))change(url,'DELETE')},'small'))
+       ]);
+      });
+      contents.replaceChildren(paragraph(size(data.used)+' di '+size(data.limit)+' utilizzati nell’Area Personale'),
+       field('Scegli un file',picker),toolbar(btn('Carica allegato',()=>{
+        const file=picker.files[0];if(!file)return;
+        if(file.size>data.file_limit){report(Error('Allegato oltre 5 MB'));return}
+        const form=new FormData();form.append('file',file);
+        change(endpoint,'POST',form);
+       },'primary'),...(rows.length?[link(endpoint+'/export','Esporta allegati ZIP')]:[])),...rows);
+     }catch(e){if(active())contents.replaceChildren(paragraph(e.message),btn('Riprova',read,'small'))}
+    }
+    read();
+   }
+   if(item.id&&item.kind==='task'&&item.status!=='done'){
+    const postpone=async minutes=>{if(busy||token!==generation)return;busy=true;try{await api(path+'/items/'+item.id+'/snooze',{method:'POST',body:JSON.stringify({minutes})});back.remove();if(token===generation&&section!=='trips')render(main)}catch(e){report(e)}finally{busy=false}};
+    box.append(card('Rinvia promemoria',paragraph(item.snoozed_until?'Rinviato fino al '+fmt(item.snoozed_until):'Non cambia la data originaria.'),toolbar(...[[10,'10 min'],[30,'30 min'],[60,'1 ora'],[1440,'24 ore'],[0,'Annulla rinvio']].map(([n,l])=>btn(l,()=>postpone(n),'small')))));
+   }
+   if(item.status==='review')box.append(toolbar(btn('Conferma',()=>{status.value='todo';commit.click()},'small'),btn('Conferma e completa',()=>{status.value='done';commit.click()},'primary')));
+   if(item.id)box.append(btn('Sposta in Professionale',async()=>{if(busy||!confirm('Spostare nell’area Professionale? Titolo e descrizione saranno gestiti come dati professionali.'))return;busy=true;try{await api(path+'/transfers',{method:'POST',body:JSON.stringify({action:'to_work',id:item.id,confirm:true})});back.remove();if(token===generation&&section!=='trips')render(main)}catch(e){report(e)}finally{busy=false}},'small'));
+   if(item.id)box.append(btn('Elimina',async()=>{if(busy||!confirm('Eliminare questo impegno personale?'))return;busy=true;try{await api(path+'/items/'+item.id,{method:'DELETE'});back.remove();if(token===generation&&section!=='trips')render(main)}catch(e){report(e)}finally{busy=false}},'small'));
+  }
+  function rescheduleItem(item,day=''){
+   const token=generation;
+   if(busy||token!==generation||!unlocked||item.status==='done')return;
+   quickReschedule(item,day,true,async due=>{
+    if(busy||token!==generation||!unlocked)throw Error('Area personale non disponibile');
+    busy=true;try{await api(path+'/items/'+item.id+'/reschedule',{method:'POST',body:JSON.stringify({due_at:due,expected_due:item.due_at??null})})}finally{busy=false}
+   },async()=>{if(token===generation&&section!=='trips')await render(main)},report);
+  }
  async function overview(root,token){
   const list=await api(path+'/trips');if(token!==generation||!root.isConnected)return;
   if(section==='trips'){const catalog=await api(path+'/booking-templates');if(token!==generation||!root.isConnected)return;templates=catalog;travelOverview(root,token,list);return}
@@ -78,7 +155,7 @@ const NextDoPersonal=(()=>{
   const openTrips=()=>{section='trips';render(main)};
   let items=null;try{items=(await api(path+'/items')).items}catch(e){if(token===generation)msg('Agenda personale non disponibile',true)}
   if(token!==generation||!root.isConnected)return;
-  const kinds=[['task','Attività e promemoria','note'],['deadline','Scadenze','bell'],['appointment','Appuntamenti','calendar']];
+
   const hubCard=(title,subtitle,icon,action)=>{const head=el('div',{class:'personal-hub-card-head'},[
    el('span',{class:'personal-hub-icon'},[ico(icon)]),
    el('div',{class:'personal-hub-copy'},[node('h2','',title),node('p','sub',subtitle)]),
@@ -147,72 +224,6 @@ const NextDoPersonal=(()=>{
   },'small'));
   const securitySettings=el('details',{class:'personal-appearance-details'},[node('summary','','Sicurezza e accesso'),securityPanel]);
   const agenda=el('section',{class:'personal-agenda'});
-  function editItem(kind,item={},options={}){
-   const createLabels={task:'Nuova attività o promemoria',deadline:'Nuova scadenza personale',appointment:'Nuovo appuntamento personale'};
-   const {box,back}=modal(item.id?'Modifica impegno':createLabels[kind]);back.setAttribute('data-personal-modal','');
-   const title=input('title','Titolo',item.title||''),desc=el('textarea',{class:'field',rows:'5',value:item.description||''});
-   const day=input('date','',String(item.due_at||'').slice(0,10),'date'),clock=input('time','',String(item.due_at||'').slice(11,16),'time');
-   const type=select('kind',kinds.map(([k,l])=>[k,l]),item.kind||kind);
-   const status=select('status',[['review','Da verificare'],['todo',item.status==='review'?'Conferma · Da fare':'Da fare'],['done',item.status==='review'?'Conferma e completa':'Completato']],item.status||'todo');
-   const priority=select('priority',[['low','Bassa'],['normal','Normale'],['high','Alta'],['urgent','Urgente']],item.priority||'normal');
-   const repeat=select('recurrence',[['none','Mai'],['daily','Ogni giorno'],['weekly','Ogni settimana'],['monthly','Ogni mese'],['yearly','Ogni anno']],item.recurrence||'none');
-   const commit=btn('Salva',async()=>{if(busy||token!==generation)return;if(item.status==='review'&&status.value==='done'&&!confirm('Confermare e completare questo impegno?'))return;busy=true;try{
-    const due=day.value?(day.value+(clock.value?'T'+clock.value+':00':'')):null;
-    if(clock.value&&!day.value)throw Error('Inserisci anche la data');
-    await api(path+'/items'+(item.id?'/'+item.id:''),{method:'POST',body:JSON.stringify({title:title.value,description:desc.value,kind:type.value,due_at:due,status:status.value,priority:priority.value,recurrence:type.value==='task'&&due?repeat.value:'none',expected_due:item.due_at??null})});
-    back.remove();if(token===generation){if(!options.stay)section=type.value;render(main)}
-   }catch(e){if(token===generation)report(e)}finally{busy=false}},'primary');
-   const advanced=el('details',{class:'personal-appearance-details',...(item.id?{open:''}:{})},[node('summary','','Impostazioni avanzate'),field('Tipo',type),field('Ripetizione (solo attività con data)',repeat),field('Stato',status),field('Priorità',priority),field('Descrizione / email originale',desc)]);
-   box.append(field('Titolo',title),field('Data',day),field('Ora (facoltativa)',clock),advanced,toolbar(commit,btn('Annulla',()=>back.remove(),'small')));
-   if(item.id&&item.status!=='done')box.append(btn('Riprogramma',()=>{if(nextDoCanDismissModal(back)){back.remove();rescheduleItem(item)}},'small'));
-   if(item.id){
-    const endpoint=path+'/items/'+item.id+'/attachments';
-    const panel=el('section',{class:'card personal-attachments'},[node('h3','','Allegati')]);
-    const contents=el('div',{'aria-live':'polite'},[paragraph('Caricamento…')]);
-    panel.append(contents);
-    box.append(panel);
-    const active=()=>token===generation&&back.isConnected;
-    const size=bytes=>new Intl.NumberFormat('it-IT',{maximumFractionDigits:1}).format(bytes/1024)+' KB';
-    const link=(url,label,preview=false)=>el('a',{class:'btn small',href:'api'+url,text:label,
-     ...(preview?{target:'_blank',rel:'noopener noreferrer'}:{download:''})});
-    async function change(url,method,body){
-     if(busy||!active())return;
-     busy=true;
-     try{await api(url,{method,body});await read()}catch(e){if(active())report(e)}
-     finally{busy=false}
-    }
-    async function read(){
-     try{
-      const data=await api(endpoint);
-      if(!active())return;
-      const picker=el('input',{type:'file',accept:data.accept,class:'field'});
-      const rows=data.items.map(a=>{
-       const url=endpoint+'/'+a.id;
-       return el('div',{class:'personal-attachment-row'},[
-        node('strong','',a.name),paragraph(size(a.size)),
-        toolbar(...(a.mime==='application/pdf'?[link(url,'Apri PDF',true)]:[]),link(url+'?download=true','Scarica'),
-         btn('Elimina allegato',()=>{if(confirm('Eliminare '+a.name+'?'))change(url,'DELETE')},'small'))
-       ]);
-      });
-      contents.replaceChildren(paragraph(size(data.used)+' di '+size(data.limit)+' utilizzati nell’Area Personale'),
-       field('Scegli un file',picker),toolbar(btn('Carica allegato',()=>{
-        const file=picker.files[0];if(!file)return;
-        if(file.size>data.file_limit){report(Error('Allegato oltre 5 MB'));return}
-        const form=new FormData();form.append('file',file);
-        change(endpoint,'POST',form);
-       },'primary'),...(rows.length?[link(endpoint+'/export','Esporta allegati ZIP')]:[])),...rows);
-     }catch(e){if(active())contents.replaceChildren(paragraph(e.message),btn('Riprova',read,'small'))}
-    }
-    read();
-   }
-   if(item.id&&item.kind==='task'&&item.status!=='done'){
-    const postpone=async minutes=>{if(busy||token!==generation)return;busy=true;try{await api(path+'/items/'+item.id+'/snooze',{method:'POST',body:JSON.stringify({minutes})});back.remove();if(token===generation)render(main)}catch(e){report(e)}finally{busy=false}};
-    box.append(card('Rinvia promemoria',paragraph(item.snoozed_until?'Rinviato fino al '+fmt(item.snoozed_until):'Non cambia la data originaria.'),toolbar(...[[10,'10 min'],[30,'30 min'],[60,'1 ora'],[1440,'24 ore'],[0,'Annulla rinvio']].map(([n,l])=>btn(l,()=>postpone(n),'small')))));
-   }
-   if(item.status==='review')box.append(toolbar(btn('Conferma',()=>{status.value='todo';commit.click()},'small'),btn('Conferma e completa',()=>{status.value='done';commit.click()},'primary')));
-   if(item.id)box.append(btn('Sposta in Professionale',async()=>{if(busy||!confirm('Spostare nell’area Professionale? Titolo e descrizione saranno gestiti come dati professionali.'))return;busy=true;try{await api(path+'/transfers',{method:'POST',body:JSON.stringify({action:'to_work',id:item.id,confirm:true})});back.remove();if(token===generation)render(main)}catch(e){report(e)}finally{busy=false}},'small'));
-   if(item.id)box.append(btn('Elimina',async()=>{if(busy||!confirm('Eliminare questo impegno personale?'))return;busy=true;try{await api(path+'/items/'+item.id,{method:'DELETE'});back.remove();if(token===generation)render(main)}catch(e){report(e)}finally{busy=false}},'small'));
-  }
   async function transfers(){
    const {box,back}=modal('Sposta impegni · riclassifica email');back.setAttribute('data-personal-modal','');
    const out=el('div');box.append(paragraph('Solo elementi individuali compatibili. Le email vengono spostate insieme a tutte le attività collegate. Invii e copie già esportate non si possono ritirare.'),out);
@@ -233,13 +244,6 @@ const NextDoPersonal=(()=>{
     if(busy||!file.files[0]||confirmation.value!=='RIPRISTINA'||!confirm('Ripristinare il database e gli allegati del gestionale? Le modifiche successive al backup saranno sostituite.'))return;
     busy=true;try{const data=new FormData();data.append('file',file.files[0]);data.append('confirm',confirmation.value);await api('/backup/import',{method:'POST',body:data});location.reload()}catch(e){report(e)}finally{busy=false}
    },'small'));
-  }
-  function rescheduleItem(item,day=''){
-   if(busy||token!==generation||!unlocked||item.status==='done')return;
-   quickReschedule(item,day,true,async due=>{
-    if(busy||token!==generation||!unlocked)throw Error('Area personale non disponibile');
-    busy=true;try{await api(path+'/items/'+item.id+'/reschedule',{method:'POST',body:JSON.stringify({due_at:due,expected_due:item.due_at??null})})}finally{busy=false}
-   },async()=>{if(token===generation)await render(main)},report);
   }
   function personalCalendar(){
    if(!personalCalendarState){personalCalendarState=calendarState();personalCalendarState.status='open'}
@@ -287,11 +291,12 @@ const NextDoPersonal=(()=>{
   }else{
    const today=localDay(new Date());
    const activeTrips=list.filter(t=>t.start&&t.end&&t.start<=today&&t.end>=today);
+    const upcomingTrip=list.filter(t=>t.start&&t.start>today).sort((a,b)=>a.start.localeCompare(b.start))[0];
    const actions=toolbar(
     btn('Nuova scadenza personale',()=>editItem('deadline'),'primary'),
     btn('Nuovo appuntamento personale',()=>editItem('appointment')),
     btn('Nuova attività o promemoria',()=>editItem('task')),
-    ...(activeTrips.length===1?[btn('Apri viaggio in corso',()=>load(activeTrips[0].id))]:[])
+    ...(activeTrips.length===1?[btn('Apri viaggio in corso',()=>load(activeTrips[0].id))]:!activeTrips.length&&upcomingTrip?[btn('Apri prossimo viaggio',()=>load(upcomingTrip.id))]:[])
    );
    shell.append(actions,hero,grid);
    if(items){
@@ -1037,10 +1042,23 @@ const NextDoPersonal=(()=>{
  }
  function openCreate(kind,day=''){
   if(busy||S.view!=='personal'||!main?.isConnected)return;
-  if(unlocked&&activeCreate){activeCreate(kind,day);return}
-  const note=main.querySelector('#personal-content textarea[data-nextdo-day-note]');
-  if(note&&trip&&note.value!==(trip.state.notes[selected]||'')&&!confirm('Abbandonare le note non salvate?'))return;
+  if(unlocked){editItem(kind,day?{due_at:day}:{},{stay:true});return}
   pendingCreate={kind,day};section='home';trip=null;render(main);
  }
- return {render,lock,suspend,goBack,openCreate,creationDay:()=>section==='home'&&unlocked?personalCalendarState?.day||'':'',isBusy:()=>busy};
+ async function personalResults(query,alerts=false){
+  if(busy||S.view!=='personal'||document.querySelector('.modalback'))return;
+  if(!unlocked){msg('Sblocca prima l’Area Personale con il PIN.',true);return}
+  const token=generation;
+  const {box,back}=modal(alerts?'Avvisi · Area Personale':'Ricerca · Area Personale');back.setAttribute('data-personal-modal','');
+  const results=el('div',{class:'search-results','aria-live':'polite'},[paragraph('Caricamento…')]);
+  box.append(paragraph(alerts?'Impegni urgenti, da verificare o in scadenza nei prossimi 7 giorni. Non è lo storico delle notifiche push.':'Titolo e descrizione, anche degli impegni completati.'),results,btn('Chiudi',()=>back.remove(),'small'));
+  try{
+   const data=await api(path+'/items');if(token!==generation||!back.isConnected)return;
+   const q=normalizedSearch(query);
+   const matches=data.items.filter(x=>alerts?x.status!=='done'&&(x.status==='review'||x.priority==='urgent'||(x.due_at&&x.due_at.slice(0,10)<=dayOffset(6))):normalizedSearch(x.title+' '+x.description).includes(q));
+   results.replaceChildren(paragraph(matches.length+' risultati'));
+   for(const x of matches)results.append(el('button',{type:'button',class:'personal-item-row',onclick:()=>{back.remove();editItem(x.kind,x,{stay:true})}},[node('strong','',x.title),node('span','sub',fmt(x.due_at)+' · '+({todo:'Da fare',review:'Da verificare',done:'Completato'}[x.status]||x.status))]));
+  }catch(e){if(token===generation&&back.isConnected)results.replaceChildren(paragraph(e.message))}
+ }
+ return {render,lock,suspend,goBack,openCreate,searchItems:q=>personalResults(q),showAlerts:()=>personalResults('',true),creationDay:()=>section==='home'&&unlocked?personalCalendarState?.day||'':'',isBusy:()=>busy};
 })();
