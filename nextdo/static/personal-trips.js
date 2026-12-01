@@ -2,6 +2,7 @@
 const NextDoPersonal=(()=>{
  let generation=0,timer=null,keepAliveTimer=null,main=null,trip=null,selected='',tab='panoramica',busy=false,section='home',templates=[],focusBooking='',unlocked=false,lastActivity=0;
  const path='/personal';
+ let personalCalendarState=null,activeCreate=null,pendingCreate=null;
  let pendingReminderLink=new URLSearchParams(location.search).get('nextdo')==='reminders';
  const clone=x=>JSON.parse(JSON.stringify(x));
  const uid=()=>crypto.getRandomValues(new Uint32Array(2)).join('-');
@@ -43,11 +44,13 @@ const NextDoPersonal=(()=>{
   }catch{}
  });
  function suspend(){
+  personalCalendarState=null;activeCreate=null;pendingCreate=null;
   geoKey='';generation++;trip=null;selected='';section='home';templates=[];focusBooking='';busy=false;
   document.querySelectorAll('[data-personal-modal]').forEach(x=>x.remove());
   if(main?.isConnected)main.querySelector('#personal-content')?.replaceChildren();
  }
  async function lock(){
+  personalCalendarState=null;activeCreate=null;pendingCreate=null;
   geoKey='';generation++;unlocked=false;clearTimeout(timer);clearTimeout(keepAliveTimer);timer=null;keepAliveTimer=null;
   trip=null;selected='';section='home';templates=[];focusBooking='';busy=false;
   document.querySelectorAll('[data-personal-modal]').forEach(x=>x.remove());
@@ -55,7 +58,7 @@ const NextDoPersonal=(()=>{
   try{await api(path+'/lock',{method:'POST'})}catch{}
  }
  async function render(m){
-  main=m;const token=++generation;let root=main.querySelector('#personal-content');if(!root){root=el('div',{id:'personal-content'});main.append(root)}root.replaceChildren(paragraph('Caricamento…'));
+  activeCreate=null;main=m;const token=++generation;let root=main.querySelector('#personal-content');if(!root){root=el('div',{id:'personal-content'});main.append(root)}root.replaceChildren(paragraph('Caricamento…'));
   try{
    const status=await api(path+'/status');if(token!==generation||!root.isConnected)return;
    if(!status.unlocked){unlocked=false;clearTimeout(timer);clearTimeout(keepAliveTimer);timer=null;keepAliveTimer=null;trip=null;section='home';root.classList.remove('travel-shell','personal-hub-shell');const pin=input('pin','4–12 cifre','','password');pin.setAttribute('inputmode','numeric');pin.maxLength=12;pin.minLength=4;pin.pattern='[0-9]{4,12}';pin.required=true;pin.autocomplete=status.configured?'current-password':'new-password';const confirmPin=input('confirm','Conferma PIN','','password');confirmPin.setAttribute('inputmode','numeric');confirmPin.maxLength=12;confirmPin.minLength=4;confirmPin.pattern='[0-9]{4,12}';confirmPin.required=!status.configured;confirmPin.autocomplete='new-password';
@@ -144,7 +147,7 @@ const NextDoPersonal=(()=>{
   },'small'));
   const securitySettings=el('details',{class:'personal-appearance-details'},[node('summary','','Sicurezza e accesso'),securityPanel]);
   const agenda=el('section',{class:'personal-agenda'});
-  function editItem(kind,item={}){
+  function editItem(kind,item={},options={}){
    const createLabels={task:'Nuova attività o promemoria',deadline:'Nuova scadenza personale',appointment:'Nuovo appuntamento personale'};
    const {box,back}=modal(item.id?'Modifica impegno':createLabels[kind]);back.setAttribute('data-personal-modal','');
    const title=input('title','Titolo',item.title||''),desc=el('textarea',{class:'field',rows:'5',value:item.description||''});
@@ -157,10 +160,11 @@ const NextDoPersonal=(()=>{
     const due=day.value?(day.value+(clock.value?'T'+clock.value+':00':'')):null;
     if(clock.value&&!day.value)throw Error('Inserisci anche la data');
     await api(path+'/items'+(item.id?'/'+item.id:''),{method:'POST',body:JSON.stringify({title:title.value,description:desc.value,kind:type.value,due_at:due,status:status.value,priority:priority.value,recurrence:type.value==='task'&&due?repeat.value:'none',expected_due:item.due_at??null})});
-    back.remove();if(token===generation){section=type.value;render(main)}
+    back.remove();if(token===generation){if(!options.stay)section=type.value;render(main)}
    }catch(e){if(token===generation)report(e)}finally{busy=false}},'primary');
    const advanced=el('details',{class:'personal-appearance-details',...(item.id?{open:''}:{})},[node('summary','','Impostazioni avanzate'),field('Tipo',type),field('Ripetizione (solo attività con data)',repeat),field('Stato',status),field('Priorità',priority),field('Descrizione / email originale',desc)]);
    box.append(field('Titolo',title),field('Data',day),field('Ora (facoltativa)',clock),advanced,toolbar(commit,btn('Annulla',()=>back.remove(),'small')));
+   if(item.id&&item.status!=='done')box.append(btn('Riprogramma',()=>{if(nextDoCanDismissModal(back)){back.remove();rescheduleItem(item)}},'small'));
    if(item.id){
     const endpoint=path+'/items/'+item.id+'/attachments';
     const panel=el('section',{class:'card personal-attachments'},[node('h3','','Allegati')]);
@@ -230,20 +234,22 @@ const NextDoPersonal=(()=>{
     busy=true;try{const data=new FormData();data.append('file',file.files[0]);data.append('confirm',confirmation.value);await api('/backup/import',{method:'POST',body:data});location.reload()}catch(e){report(e)}finally{busy=false}
    },'small'));
   }
+  function rescheduleItem(item,day=''){
+   if(busy||token!==generation||!unlocked||item.status==='done')return;
+   quickReschedule(item,day,true,async due=>{
+    if(busy||token!==generation||!unlocked)throw Error('Area personale non disponibile');
+    busy=true;try{await api(path+'/items/'+item.id+'/reschedule',{method:'POST',body:JSON.stringify({due_at:due,expected_due:item.due_at??null})})}finally{busy=false}
+   },async()=>{if(token===generation)await render(main)},report);
+  }
   function personalCalendar(){
-   let month=new Date(),selectedDate=localDay();
-   const panel=el('section',{class:'elegance-extra personal-appearance-details'}),activeItems=(items||[]).filter(x=>x.status!=='done'&&x.due_at);
-   function draw(){
-    const matching=activeItems.filter(x=>String(x.due_at).slice(0,10)===selectedDate);
-    const grid=el('div',{class:'mini-month'},['Lun','Mar','Mer','Gio','Ven','Sab','Dom'].map(w=>node('span','mini-weekday',w)));
-    for(const d of monthDays(month)){
-     const date=localDay(d),events=activeItems.filter(x=>String(x.due_at).slice(0,10)===date);
-     grid.append(el('button',{type:'button',class:'mini-day '+(d.getMonth()!==month.getMonth()?'outside ':'')+(date===localDay()?'today ':'')+(date===selectedDate?'selected-day ':'')+(events.length?'has-events':''),'aria-label':date+': '+events.length+' impegni','aria-pressed':String(date===selectedDate),onclick:()=>{selectedDate=date;month=new Date(d.getFullYear(),d.getMonth(),1);draw()}},[node('span','',String(d.getDate())),el('span',{class:'mini-dots'},[...new Set(events.map(x=>x.status==='review'?'review':x.kind==='deadline'?'deadline':'appointment'))].map(k=>el('span',{class:'mini-dot '+k})))]));
-    }
-    const change=n=>{month=new Date(month.getFullYear(),month.getMonth()+n,1);draw()};
-    panel.replaceChildren(el('div',{class:'card-head'},[node('h2','',month.toLocaleDateString('it-IT',{month:'long',year:'numeric'})),btn('‹',()=>change(-1),'small'),btn('›',()=>change(1),'small')]),grid,node('p','sub',dayFmt(selectedDate)),...matching.map(x=>el('button',{class:'personal-item-row',type:'button',onclick:()=>editItem(x.kind,x)},[node('strong','',x.title),node('span','sub',fmt(x.due_at))])),...(!matching.length?[paragraph('Nessun impegno aperto per questa giornata.')]:[]));
-   }
-   draw();return panel;
+   if(!personalCalendarState){personalCalendarState=calendarState();personalCalendarState.status='open'}
+   const panel=el('section',{class:'interactive-calendar personal-interactive-calendar'});
+   interactiveCalendar(panel,personalCalendarState,{
+    items:items||[],personal:true,kinds:[['deadline','Nuova scadenza personale'],['appointment','Nuovo appuntamento personale'],['task','Nuova attività o promemoria']],
+    day:x=>String(x.due_at||'').slice(0,10),create:(kind,day)=>editItem(kind,{due_at:day},{stay:true}),edit:x=>editItem(x.kind,x,{stay:true}),
+    canMove:x=>x.status!=='done',move:rescheduleItem
+   });
+   return panel;
   }
   const selectedKind=kinds.find(x=>x[0]===section);
   if(selectedKind){
@@ -268,8 +274,8 @@ const NextDoPersonal=(()=>{
      if(!matches.length)results.append(paragraph('Nessun impegno corrispondente.'));
      for(const x of matches){
       const statusLabel={review:'Da verificare',todo:'Da fare',done:'Completato'}[x.status];
-      results.append(el('button',{class:'personal-item-row',type:'button',onclick:()=>editItem(x.kind,x)},[
-       el('div',{},[node('strong','',x.title),node('p','sub',[x.due_at?fmt(x.due_at):'Senza data',statusLabel,x.recurrence&&x.recurrence!=='none'?'Ricorrente':'',x.snoozed_until?'Rinviato: '+fmt(x.snoozed_until):'',x.priority==='urgent'?'Urgente':''].filter(Boolean).join(' · '))]),ico('chevron')]));
+      results.append(el('div',{class:'personal-agenda-row'},[el('button',{class:'personal-item-row',type:'button',onclick:()=>editItem(x.kind,x)},[
+       el('div',{},[node('strong','',x.title),node('p','sub',[x.due_at?fmt(x.due_at):'Senza data',statusLabel,x.recurrence&&x.recurrence!=='none'?'Ricorrente':'',x.snoozed_until?'Rinviato: '+fmt(x.snoozed_until):'',x.priority==='urgent'?'Urgente':''].filter(Boolean).join(' · '))]),ico('chevron')]),...(x.status!=='done'?[btn('Riprogramma',()=>rescheduleItem(x),'small')]:[])]));
      }
     }
     search.addEventListener('input',showItems);
@@ -298,6 +304,8 @@ const NextDoPersonal=(()=>{
    shell.append(settings,securitySettings,toolbar(btn('Sposta / riclassifica impegni',transfers,'small'),btn('Backup protetto',protectedBackup,'small')));
   }
   paint();root.replaceChildren(lockAction,shell);
+  activeCreate=(kind,day)=>editItem(kind,day?{due_at:day}:{},{stay:true});
+  if(pendingCreate){const request=pendingCreate;pendingCreate=null;activeCreate(request.kind,request.day)}
  }
  function travelOverview(root,token,list){
   root.classList.remove('personal-hub-shell');root.classList.add('travel-shell');
@@ -1027,5 +1035,12 @@ const NextDoPersonal=(()=>{
   if(trip){trip=null;render(main);return true}
   section='home';render(main);return true;
  }
- return {render,lock,suspend,goBack,isBusy:()=>busy};
+ function openCreate(kind,day=''){
+  if(busy||S.view!=='personal'||!main?.isConnected)return;
+  if(unlocked&&activeCreate){activeCreate(kind,day);return}
+  const note=main.querySelector('#personal-content textarea[data-nextdo-day-note]');
+  if(note&&trip&&note.value!==(trip.state.notes[selected]||'')&&!confirm('Abbandonare le note non salvate?'))return;
+  pendingCreate={kind,day};section='home';trip=null;render(main);
+ }
+ return {render,lock,suspend,goBack,openCreate,creationDay:()=>section==='home'&&unlocked?personalCalendarState?.day||'':'',isBusy:()=>busy};
 })();
