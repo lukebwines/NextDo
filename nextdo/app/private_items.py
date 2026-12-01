@@ -9,7 +9,7 @@ from fastapi import HTTPException,Request
 def fail(msg,code=400):raise HTTPException(code,msg)
 
 def ensure(c):
- from . import private_indicator
+ from . import private_attachments,private_indicator
  private_indicator.ensure(c)
  c.execute("""CREATE TABLE IF NOT EXISTS private_items(
  id INTEGER PRIMARY KEY,owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -21,6 +21,7 @@ def ensure(c):
  if "recurrence_anchor" not in cols:c.execute("ALTER TABLE private_items ADD COLUMN recurrence_anchor TEXT")
  if "snoozed_until" not in cols:c.execute("ALTER TABLE private_items ADD COLUMN snoozed_until TEXT")
  c.execute("CREATE INDEX IF NOT EXISTS private_items_owner ON private_items(owner_id,status,due_at)")
+ private_attachments.ensure(c)
 
 def owner_id(c,identity):
  r=c.execute("SELECT u.id FROM personal_identities p JOIN users u ON u.id=p.user_id WHERE p.owner=? AND u.active=1",(identity,)).fetchone()
@@ -103,10 +104,11 @@ def remove(c,uid,i):
  return {"ok":True}
 
 def register(app,conn,web_owner,mobile_owner,data_path):
- from . import private_indicator
+ from . import private_attachments,private_indicator
  private_indicator.register(app,conn,web_owner)
  from . import private_transfer as transfer
  def attach(prefix,authorize):
+  private_attachments.attach_routes(app,conn,prefix,authorize)
   @app.get(prefix+"/items")
   def read(req:Request):
    identity=authorize(req,False)

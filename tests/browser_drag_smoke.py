@@ -231,6 +231,31 @@ def main():
      search=weather_page.get_by_role('searchbox',name='Cerca impegni')
      search.fill('caffe')
      weather_page.locator('.personal-agenda-results button',has_text='Scadenza sintetica Caffè').click()
+     from io import BytesIO
+     from pypdf import PdfWriter
+     pdf=BytesIO()
+     writer=PdfWriter()
+     writer.add_blank_page(width=200,height=200)
+     writer.write(pdf)
+     panel=personal_dialog.locator('.personal-attachments')
+     panel.get_by_label('Scegli un file').set_input_files({'name':'Documento sintetico.pdf','mimeType':'application/pdf','buffer':pdf.getvalue()})
+     panel.get_by_role('button',name='Carica allegato').click()
+     panel.get_by_text('Documento sintetico.pdf',exact=True).wait_for()
+     with weather_page.expect_download() as downloaded:
+      panel.get_by_role('link',name='Scarica',exact=True).click()
+     assert Path(downloaded.value.path()).read_bytes()==pdf.getvalue()
+     preview=os.environ.get('NEXTDO_PREVIEW_DIR')
+     if preview:
+      weather_page.set_viewport_size({'width':390,'height':844})
+      for theme in ('classico','elegance'):
+       weather_page.evaluate("(theme)=>document.body.classList.toggle('elegance-dynamic',theme==='elegance')",theme)
+       panel.scroll_into_view_if_needed()
+       weather_page.screenshot(path=str(Path(preview)/('NextDo-Allegati-Web-'+theme+'.png')))
+      weather_page.evaluate("document.body.classList.remove('elegance-dynamic')")
+      weather_page.set_viewport_size({'width':1365,'height':930})
+     weather_page.once('dialog',lambda dialog:dialog.accept())
+     panel.get_by_role('button',name='Elimina allegato').click()
+     panel.get_by_text('Documento sintetico.pdf',exact=True).wait_for(state='detached')
      personal_dialog.get_by_label('Stato',exact=True).select_option('done')
      personal_dialog.get_by_role('button',name='Salva',exact=True).click()
      weather_page.locator('.personal-agenda-results').get_by_text('Nessun impegno corrispondente.').wait_for()

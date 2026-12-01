@@ -55,7 +55,7 @@ internal fun NextDoNavigation(area:NextDoArea,enabled:Boolean,open:(NextDoArea)-
             val selected=area==target||(area==NextDoArea.TRIPS&&target==NextDoArea.PERSONAL)
             val accent=if(target==NextDoArea.WORK)WorkBlue else PrivateTeal
             NavigationBarItem(selected=selected,enabled=enabled,onClick={open(target)},
-                icon={Icon(icon,label)},label={Text(label,fontSize=10.sp,maxLines=1)},
+                icon={Icon(icon,label)},label={Text(label,style=MaterialTheme.typography.labelSmall,maxLines=2,textAlign=androidx.compose.ui.text.style.TextAlign.Center)},
                 colors=NavigationBarItemDefaults.colors(indicatorColor=accent.copy(alpha=.18f),selectedIconColor=accent,selectedTextColor=accent,unselectedIconColor=ShellMuted,unselectedTextColor=ShellMuted))
         }
     }
@@ -294,7 +294,7 @@ internal fun PrivateAgendaScreen(kind:String,items:List<JSONObject>?,appearance:
 }
 
 @Composable
-internal fun PrivateItemEditor(item:JSONObject,appearance:JSONObject?,enabled:Boolean,error:String,save:(String,JSONObject)->Unit,delete:(String)->Unit,snooze:(String,Int)->Unit,close:()->Unit){
+internal fun PrivateItemEditor(item:JSONObject,appearance:JSONObject?,enabled:Boolean,error:String,save:(String,JSONObject)->Unit,delete:(String)->Unit,snooze:(String,Int)->Unit,attachments:@Composable ()->Unit,close:()->Unit){
     val kind=item.str("kind")
     val light=appearance?.optString("theme")=="light"
     var remove by remember(item){mutableStateOf(false)}
@@ -314,10 +314,11 @@ internal fun PrivateItemEditor(item:JSONObject,appearance:JSONObject?,enabled:Bo
     var advanced by remember(item){mutableStateOf(id.isNotBlank())}
     AlertDialog(onDismissRequest={if(enabled)close()},title={Text(if(id.isBlank())creationTitle else "Modifica impegno")},text={
         Column(Modifier.heightIn(max=470.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
-            OutlinedTextField(title,{title=it},label={Text("Titolo")},singleLine=true)
+            OutlinedTextField(title,{title=it},label={Text("Titolo")},singleLine=true,enabled=enabled,modifier=Modifier.fillMaxWidth())
             DateField("Data",day,{day=it;if(it.isBlank())time=""},enabled=enabled,clearable=type=="task"||status=="review"||(status=="done"&&reviewedUndated),appearance=PickerAppearance(light,appearance?.optString("palette").orEmpty()))
             TimeField("Ora facoltativa",time,{time=it},enabled=enabled&&day.isNotBlank(),appearance=PickerAppearance(light,appearance?.optString("palette").orEmpty()))
             if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)
+            if(id.isNotBlank())attachments()
             TextButton(onClick={advanced=!advanced}){Text(if(advanced)"Nascondi impostazioni avanzate" else "Impostazioni avanzate")}
             if(advanced){
             for((k,label) in privateAgendaNames)FilterChip(selected=type==k,onClick={type=k},label={Text(label)},enabled=enabled)
@@ -327,7 +328,7 @@ internal fun PrivateItemEditor(item:JSONObject,appearance:JSONObject?,enabled:Bo
             }
             for((k,label) in listOf("review" to "Da verificare","todo" to "Da fare","done" to "Completato"))FilterChip(selected=status==k,onClick={status=k},label={Text(if(item.str("status")=="review"&&k=="todo")"Conferma" else if(item.str("status")=="review"&&k=="done")"Conferma e completa" else label)})
             for((k,label) in listOf("low" to "Bassa","normal" to "Normale","high" to "Alta","urgent" to "Urgente"))FilterChip(selected=priority==k,onClick={priority=k},label={Text(label)})
-            OutlinedTextField(desc,{desc=it},label={Text("Descrizione / email originale")},minLines=3)
+            OutlinedTextField(desc,{desc=it},label={Text("Descrizione / email originale")},minLines=3,enabled=enabled,modifier=Modifier.fillMaxWidth())
             if(id.isNotBlank()&&item.str("kind")=="task"&&item.str("status")!="done"){
                 Text("Rinvia promemoria")
                 for((minutes,label) in listOf(10 to "10 minuti",30 to "30 minuti",60 to "1 ora",1440 to "24 ore",0 to "Annulla rinvio"))TextButton(onClick={snooze(id,minutes);close()},enabled=enabled){Text(label)}

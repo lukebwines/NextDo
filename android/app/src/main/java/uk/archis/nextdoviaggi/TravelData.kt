@@ -50,6 +50,8 @@ internal fun resumeFailure(status:Int,detail:String?):TravelAuthState = when {
     status==401 && detail in setOf("Sessione scaduta o dispositivo revocato","Account non disponibile","Credenziale non valida") -> TravelAuthState.REPAIR_REQUIRED
     else -> TravelAuthState.RETRY
 }
+internal data class TravelUpload(val name: String, val bytes: ByteArray)
+
 class TravelApi(base: String) {
     private val root: String
     init {
@@ -59,7 +61,7 @@ class TravelApi(base: String) {
         }
         root = u.toASCIIString().trimEnd('/') + "/api/mobile/v1"
     }
-    fun call(path: String, token: String? = null, data: JSONObject? = null, limit: Int = MAX, zip: ByteArray? = null, responseHeaders: ((HttpURLConnection)->Unit)? = null): ByteArray {
+    internal fun call(path: String, token: String? = null, data: JSONObject? = null, limit: Int = MAX, zip: ByteArray? = null, upload: TravelUpload? = null, delete: Boolean = false, responseHeaders: ((HttpURLConnection)->Unit)? = null): ByteArray {
         val c = URL(root + path).openConnection() as HttpURLConnection
         try {
             c.instanceFollowRedirects = false
@@ -68,7 +70,21 @@ class TravelApi(base: String) {
             c.useCaches = false
             c.setRequestProperty("Accept", "*/*")
             if (token != null) c.setRequestProperty("Authorization", "Bearer " + token)
-            if (zip != null) {
+            if (delete) {
+                c.requestMethod = "DELETE"
+            } else if (upload != null) {
+                val boundary = java.util.UUID.randomUUID().toString()
+                val name = upload.name.replace(Regex("[\\p{Cntrl}/]"), "_").replace('\\', '_').replace('"', '_')
+                val start = "--"+boundary+"\r\nContent-Disposition: form-data; name=\"file\"; filename=\""+name+"\"\r\nContent-Type: application/octet-stream\r\n\r\n"
+                val end = "\r\n--"+boundary+"--\r\n"
+                val header = start.toByteArray(Charsets.UTF_8)
+                val footer = end.toByteArray(Charsets.UTF_8)
+                c.requestMethod = "POST"
+                c.doOutput = true
+                c.setFixedLengthStreamingMode(header.size + upload.bytes.size + footer.size)
+                c.setRequestProperty("Content-Type", "multipart/form-data; boundary="+boundary)
+                c.outputStream.use { it.write(header);it.write(upload.bytes);it.write(footer) }
+            } else if (zip != null) {
                 require(zip.size <= MAX) { "Archivio oltre 32 MB" }
                 c.requestMethod = "POST"
                 c.doOutput = true

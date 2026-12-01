@@ -15,17 +15,21 @@ internal object PdfExport {
         val base=name.removeSuffix(".pdf").removeSuffix(".PDF").ifBlank{"documento"}
         return base+".pdf"
     }
-    fun download(context:Context,name:String,bytes:ByteArray):Uri {
+    fun download(context:Context,name:String,bytes:ByteArray):Uri =
+        downloadFile(context,safeName(name),"application/pdf",bytes)
+
+    fun downloadFile(context:Context,name:String,mime:String,bytes:ByteArray):Uri {
+        val safe = name.replace(Regex("[\\p{Cntrl}/]"),"_").replace('\\','_').trim().trim('.').ifBlank{"allegato"}
         val resolver=context.contentResolver
         val values=ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME,safeName(name))
-            put(MediaStore.MediaColumns.MIME_TYPE,"application/pdf")
+            put(MediaStore.MediaColumns.DISPLAY_NAME,safe)
+            put(MediaStore.MediaColumns.MIME_TYPE,mime)
             put(MediaStore.MediaColumns.RELATIVE_PATH,Environment.DIRECTORY_DOWNLOADS+"/NextDo")
             put(MediaStore.MediaColumns.IS_PENDING,1)
         }
         val uri=resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,values)?:error("Impossibile creare il file")
         try{
-            resolver.openOutputStream(uri,"w")?.use{it.write(bytes)}?:error("Impossibile scrivere il PDF")
+            resolver.openOutputStream(uri,"w")?.use{it.write(bytes)}?:error("Impossibile scrivere il file")
             val ready=ContentValues().apply{put(MediaStore.MediaColumns.IS_PENDING,0)}
             check(resolver.update(uri,ready,null,null)>0){"Salvataggio non riuscito"}
             return uri

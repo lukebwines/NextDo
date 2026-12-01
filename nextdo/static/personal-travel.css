@@ -145,3 +145,10 @@
 .personal-agenda h2{margin:0 0 8px;color:var(--personal-text);font-size:21px}.personal-item-row{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;padding:16px;text-align:left;color:var(--personal-text);background:var(--personal-card);border:1px solid var(--personal-line);border-radius:16px;cursor:pointer}.personal-item-row strong{overflow-wrap:anywhere}.personal-item-row .sub{margin:5px 0 0;color:var(--personal-muted)}.personal-item-row .ico{flex:none;color:var(--personal-muted)}.personal-item-row:hover{border-color:var(--personal-accent)}
 
 .personal-agenda-results{display:grid;gap:8px;min-width:0}
+
+.personal-attachments{margin-block:14px}
+.personal-attachments h3{margin-block:0 10px}
+.personal-attachments .field{max-width:100%;margin-block:4px 8px}
+.personal-attachment-row{padding-block:10px;border-top:1px solid var(--stroke);overflow-wrap:anywhere}
+.personal-attachment-row p{margin-block:2px 6px}
+.personal-attachment-row .toolbar{margin:0}

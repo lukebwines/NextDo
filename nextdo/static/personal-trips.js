@@ -161,6 +161,46 @@ const NextDoPersonal=(()=>{
    }catch(e){if(token===generation)report(e)}finally{busy=false}},'primary');
    const advanced=el('details',{class:'personal-appearance-details',...(item.id?{open:''}:{})},[node('summary','','Impostazioni avanzate'),field('Tipo',type),field('Ripetizione (solo attività con data)',repeat),field('Stato',status),field('Priorità',priority),field('Descrizione / email originale',desc)]);
    box.append(field('Titolo',title),field('Data',day),field('Ora (facoltativa)',clock),advanced,toolbar(commit,btn('Annulla',()=>back.remove(),'small')));
+   if(item.id){
+    const endpoint=path+'/items/'+item.id+'/attachments';
+    const panel=el('section',{class:'card personal-attachments'},[node('h3','','Allegati')]);
+    const contents=el('div',{'aria-live':'polite'},[paragraph('Caricamento…')]);
+    panel.append(contents);
+    box.append(panel);
+    const active=()=>token===generation&&back.isConnected;
+    const size=bytes=>new Intl.NumberFormat('it-IT',{maximumFractionDigits:1}).format(bytes/1024)+' KB';
+    const link=(url,label,preview=false)=>el('a',{class:'btn small',href:'api'+url,text:label,
+     ...(preview?{target:'_blank',rel:'noopener noreferrer'}:{download:''})});
+    async function change(url,method,body){
+     if(busy||!active())return;
+     busy=true;
+     try{await api(url,{method,body});await read()}catch(e){if(active())report(e)}
+     finally{busy=false}
+    }
+    async function read(){
+     try{
+      const data=await api(endpoint);
+      if(!active())return;
+      const picker=el('input',{type:'file',accept:data.accept,class:'field'});
+      const rows=data.items.map(a=>{
+       const url=endpoint+'/'+a.id;
+       return el('div',{class:'personal-attachment-row'},[
+        node('strong','',a.name),paragraph(size(a.size)),
+        toolbar(...(a.mime==='application/pdf'?[link(url,'Apri PDF',true)]:[]),link(url+'?download=true','Scarica'),
+         btn('Elimina allegato',()=>{if(confirm('Eliminare '+a.name+'?'))change(url,'DELETE')},'small'))
+       ]);
+      });
+      contents.replaceChildren(paragraph(size(data.used)+' di '+size(data.limit)+' utilizzati nell’Area Personale'),
+       field('Scegli un file',picker),toolbar(btn('Carica allegato',()=>{
+        const file=picker.files[0];if(!file)return;
+        if(file.size>data.file_limit){report(Error('Allegato oltre 5 MB'));return}
+        const form=new FormData();form.append('file',file);
+        change(endpoint,'POST',form);
+       },'primary'),...(rows.length?[link(endpoint+'/export','Esporta allegati ZIP')]:[])),...rows);
+     }catch(e){if(active())contents.replaceChildren(paragraph(e.message),btn('Riprova',read,'small'))}
+    }
+    read();
+   }
    if(item.id&&item.kind==='task'&&item.status!=='done'){
     const postpone=async minutes=>{if(busy||token!==generation)return;busy=true;try{await api(path+'/items/'+item.id+'/snooze',{method:'POST',body:JSON.stringify({minutes})});back.remove();if(token===generation)render(main)}catch(e){report(e)}finally{busy=false}};
     box.append(card('Rinvia promemoria',paragraph(item.snoozed_until?'Rinviato fino al '+fmt(item.snoozed_until):'Non cambia la data originaria.'),toolbar(...[[10,'10 min'],[30,'30 min'],[60,'1 ora'],[1440,'24 ore'],[0,'Annulla rinvio']].map(([n,l])=>btn(l,()=>postpone(n),'small')))));

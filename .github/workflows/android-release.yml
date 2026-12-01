@@ -8,8 +8,12 @@ on:
         type: string
       notes:
         description: "Novità della versione"
-        required: true
+        required: false
         type: string
+      publish:
+        description: "Pubblica dopo approvazione finale"
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -72,7 +76,18 @@ jobs:
           "$tools/apksigner" sign --ks "$ks" --ks-key-alias nextdo-viaggi \
             --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEYSTORE_PASSWORD \
             --out dist/nextdo-viaggi.apk "$RUNNER_TEMP/nextdo-aligned.apk"
-          "$tools/apksigner" verify --verbose --print-certs dist/nextdo-viaggi.apk
+          report="$("$tools/apksigner" verify --verbose --print-certs dist/nextdo-viaggi.apk)"
+          certificate="$(awk -F ': ' '/^Signer #[0-9]+ certificate SHA-256 digest:/ {print $2}' <<< "$report")"
+          # SHA-256 of the certificate of the already-distributed Android package.
+          expected="8e94b961b52ed42288bd5d689f4eacdd7809c6687b5739f080dd3a587ae631da"
+          test "$certificate" = "$expected"
+          badging="$("$tools/aapt2" dump badging dist/nextdo-viaggi.apk)"
+          package="$(grep '^package:' <<< "$badging")"
+          grep -q "name='uk.archis.nextdoviaggi'" <<< "$package"
+          code="$(sed -nE 's/.*versionCode = ([0-9]+).*/\1/p' android/app/build.gradle.kts)"
+          test "$code" -gt 33
+          grep -Fq "versionCode='$code'" <<< "$package"
+          printf '%s\n' "$report" "$package"
       - name: Genera metadati
         run: |
           python3 - <<'PY'
@@ -90,6 +105,7 @@ jobs:
               f.write("ANDROID_VERSION=" + version + "\n")
           PY
       - name: Pubblica release
+        if: inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_NOTES: ${{ inputs.notes }}
