@@ -1,4 +1,4 @@
-# Revisione complessiva NextDo – ramo candidato Web 0.2.27
+# Revisione complessiva NextDo – ramo candidato Web 0.2.28
 
 Baseline: Web 0.2.26, Android 0.2.19, commit 7a9a47b0b9738251c555706fdc80d95ced09e9cb.
 
@@ -30,4 +30,7 @@ Baseline: Web 0.2.26, Android 0.2.19, commit 7a9a47b0b9738251c555706fdc80d95ced0
 | Accessibilità | Chromium 360/390/desktop, font aumentato, tastiera, entrambi i temi | Da collaudare |
 | Sicurezza e rilascio | test autorizzazioni, backup, rollback e collaudo fisico | Bloccante |
 
-Non pubblicare aggiornamenti intermedi. NextDo Connect non attivo; nessun deploy o modifica del database di produzione. Non considerare concluso l’audit o stabile il candidato prima della verifica del percorso completo.
+Non pubblicare aggiornamenti intermedi. NextDo Connect operativo in lettura sul Web stabile 0.2.27; preservare API, credenziali, revoche e conferme; nessun deploy o modifica del database di produzione. Non considerare concluso l’audit o stabile il candidato prima della verifica del percorso completo.
+
+## Riallineamento al rilascio Connect
+Il ramo integra main da70e56c3778ff4322e6ae7f2966071a872f27c9 senza rimuovere i cambiamenti UX preesistenti. Versione candidata Web 0.2.28, APK 0.2.20. Connect mantiene API, configurazione add-on, schermata delle credenziali e conferma esplicita. Le otto operazioni di lettura sul Site sono risultate operative; non ripetere il collaudo remoto già rinviato. Le scritture reali non sono state esercitate. Test di regressione del ramo da rieseguire; nessun rilascio intermedio.
