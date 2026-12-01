@@ -839,7 +839,26 @@ async function emailIntakeForm(){
  await settings();
 }
 
-function pasteForm(){const {box,back}=modal('Incolla nota e rileva scadenze');const txt=el('textarea',{class:'field',rows:'10',placeholder:'Incolla una comunicazione o una nota…'});box.append(field('Testo originale',txt));box.append(el('p',{class:'sub',text:'Il rilevamento è locale e non utilizza servizi di AI esterni. Le date e le priorità devono sempre essere confermate.'}),el('div',{class:'actions'},[btn('Annulla',()=>back.remove()),btn('Analizza testo',async()=>{try{const suggestion=await api('/extract',{method:'POST',body:JSON.stringify({text:txt.value})});if(suggestion.detected_dates.length>1)msg('Rilevate più date: verificare quelle aggiuntive nella descrizione.');suggestion.due_at=suggestion.detected_dates[0]?suggestion.detected_dates[0]+'T12:00:00':'';back.remove();taskForm(null,'task',suggestion)}catch(e){msg(e.message,true)}},'primary')]))}
+function pasteForm(){
+ const {box,back}=modal('Incolla nota e rileva scadenze');
+ const txt=el('textarea',{class:'field',rows:'10',placeholder:'Incolla una comunicazione o una nota…'});
+ let analyzing=false;
+ const cancel=btn('Annulla',()=>{if(nextDoCanDismissModal(back))back.remove()});
+ const analyze=btn('Analizza testo',async()=>{
+  if(analyzing||!back.isConnected)return;
+  if(!txt.value.trim()){msg('Inserire il testo da analizzare.',true);txt.focus();return}
+  analyzing=true;analyze.disabled=true;cancel.disabled=true;txt.disabled=true;back.setAttribute('data-nextdo-saving','');
+  try{
+   const suggestion=await api('/extract',{method:'POST',body:JSON.stringify({text:txt.value})});
+   if(!back.isConnected)return;
+   if(suggestion.detected_dates.length>1)msg('Rilevate più date: verificare quelle aggiuntive nella descrizione.');
+   suggestion.due_at=suggestion.detected_dates[0]||'';
+   back.remove();taskForm(null,'task',suggestion);
+  }catch(e){msg(e.message,true)}
+  finally{analyzing=false;analyze.disabled=false;cancel.disabled=false;txt.disabled=false;back.removeAttribute('data-nextdo-saving')}
+ },'primary');
+ box.append(field('Testo originale',txt),node('p','sub','Il rilevamento è locale e non utilizza servizi di AI esterni. Le date e le priorità devono sempre essere confermate.'),el('div',{class:'actions'},[cancel,analyze]));
+}
 function calendarState(day=today()){return {day,view:'month',kind:'all',status:'all',course:''}}
 function interactiveCalendar(panel,state,options){
  const weekday=['Lun','Mar','Mer','Gio','Ven','Sab','Dom'];
