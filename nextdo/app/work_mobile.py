@@ -373,3 +373,15 @@ def register(app,*,conn,user,csrf,accessible,tz,record,data_path,iso,create_task
     if len(rows)>200:break
    more=len(rows)>200;rows=rows[:200]
    return {"items":[a for _,a in rows],"next_after":rows[-1][0] if more else None,"expires":d["expires"]}
+
+def validate_reschedule(t,due_at,tz):
+ if due_at!=t["due_at"]:
+  day,instant=day_info(due_at,tz)
+  if due_at and not day:fail(400,"Data non valida")
+  if not due_at and t["kind"]=="appointment" and t["status"]!="review":fail(400,"Inserire la data dell’appuntamento")
+  start_day,start=day_info(t["start_at"],tz)
+  if day and start_day:
+   due_time=datetime.fromisoformat(instant).astimezone(timezone.utc) if instant else datetime.fromisoformat(day).replace(tzinfo=tz).astimezone(timezone.utc)
+   start_time=datetime.fromisoformat(start).astimezone(timezone.utc) if start else datetime.fromisoformat(start_day).replace(tzinfo=tz).astimezone(timezone.utc)
+   if due_time<start_time:fail(400,"La scadenza precede la data di inizio")
+

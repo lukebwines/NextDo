@@ -787,11 +787,16 @@ sharepoint_export.register_routes(app,conn=conn,user=user)
 from . import calendar_import
 calendar_import.register_routes(app,conn=conn,user=user,csrf=csrf,record=record)
 from . import personal_trips
-personal_trips.register_routes(app,user=user,csrf=csrf,conn=conn,data_path=DATA,ph=PH)
+personal_trips.register_routes(app,user=user,csrf=csrf,conn=conn,data_path=DATA,ph=PH,record=record,tz=TZ)
 from . import work_mobile
 work_mobile.register(app,conn=conn,user=user,csrf=csrf,accessible=accessible,tz=TZ,record=record,data_path=DATA,iso=iso,
  create_task=lambda c,u,fields:create_task(c,u,TaskIn(**fields)),
  toggle_task=toggle_task,complete_course=complete_task_course,delete_task=delete_task,files_path=FILES)
+if os.environ.get('NEXTDO_CONNECT_WRITES') == '1':
+ from . import connect_write
+ connect_write.register(app,conn=conn,allowed=app.state.personal_backup_authorize,record=record,tz=TZ,
+  create_task=lambda c,u,fields:create_task(c,u,TaskIn(**fields)),
+  toggle_task=toggle_task,iso=iso,static=ROOT/'static')
 from . import email_intake
 email_intake.register_routes(app,user=user,csrf=csrf,data_path=DATA)
 from . import gmail_auto
