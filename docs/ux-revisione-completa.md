@@ -10,7 +10,8 @@ Baseline: Web 0.2.26, Android 0.2.19, commit 7a9a47b0b9738251c555706fdc80d95ced0
 - Conservazione della data senza ora, conferma di annullamento per i moduli principali e blocco chiusura durante il salvataggio professionale.
 - Filtri archivio mantenuti durante refresh, accesso al prossimo viaggio.
 - Paginazione Web completa, senza il limite silenzioso di 500 voci; test sintetico con 511 voci e controllo visibilità.
-- Test API e percorsi Chromium; esiti da verificare prima di qualsiasi rilascio.
+- Android candidato 0.2.20, code 35: calendario mensile disponibile anche nel tema Classico, apertura diretta della scheda personale, inserimento per giorno in calendario e settimana professionale, creazione personale anche durante il viaggio.
+- Test API, percorsi Chromium e compilazione Android; esiti da verificare prima di qualsiasi rilascio.
 
 ## Audit residuo e criteri di accettazione
 | Percorso | Criterio | Stato |
@@ -25,7 +26,7 @@ Baseline: Web 0.2.26, Android 0.2.19, commit 7a9a47b0b9738251c555706fdc80d95ced0
 | Notifiche | storico reale distinto da riepilogo, presa visione e canali | Da progettare |
 | Personale | privacy, ricerca, scadenze, appuntamenti, note autonome | Parziale; note autonome richiedono API/Android |
 | Viaggi | accesso, ritorno al contesto, documenti originali, offline e spese | Da collaudare |
-| Android | calendario indipendente dal tema, inserimento per giorno, note, ricerca e riprogrammazione | Da completare |
+| Android | calendario indipendente dal tema, inserimento per giorno, note, ricerca e riprogrammazione | Calendario e inserimento implementati; note, riprogrammazione rapida e collaudo residui |
 | Accessibilità | Chromium 360/390/desktop, font aumentato, tastiera, entrambi i temi | Da collaudare |
 | Sicurezza e rilascio | test autorizzazioni, backup, rollback e collaudo fisico | Bloccante |
 

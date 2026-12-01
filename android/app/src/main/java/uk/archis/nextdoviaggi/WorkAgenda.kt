@@ -94,7 +94,7 @@ private fun WorkCard(title:String,action:(()->Unit)?=null,body:@Composable Colum
     }
 }
 @Composable
-internal fun WorkScreen(connected:Boolean,agenda:WorkAgenda?,busy:Boolean,error:String,defaultUrl:String,onPair:(String,String)->Unit,onRefresh:()->Unit,onDetail:(Long)->Unit,onDisconnect:()->Unit,onAck:(Long,String)->Unit,initialFilter:String="all",completedItems:List<WorkItem>?=null,loadCompleted:()->Unit={}){
+internal fun WorkScreen(connected:Boolean,agenda:WorkAgenda?,busy:Boolean,error:String,defaultUrl:String,onPair:(String,String)->Unit,onRefresh:()->Unit,onDetail:(Long)->Unit,onDisconnect:()->Unit,onAck:(Long,String)->Unit,initialFilter:String="all",completedItems:List<WorkItem>?=null,loadCompleted:()->Unit={},onCreate:(String,String)->Unit={_,_->}){
     var url by remember(defaultUrl){mutableStateOf(defaultUrl)}
     var code by remember{mutableStateOf("")}
     var confirm by remember{mutableStateOf(false)}
@@ -174,6 +174,10 @@ internal fun WorkScreen(connected:Boolean,agenda:WorkAgenda?,busy:Boolean,error:
             }
             DateField("Vai a una data",chosen,{value->chosen=value;filter="week";if(value.isNotBlank())offset=java.time.temporal.ChronoUnit.WEEKS.between(LocalDate.parse(agenda.weekStart),LocalDate.parse(value).with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY))).toInt()},clearable=true,fallback=monday)
             TextButton(onClick={offset=0;chosen="";filter="week"}){Text("Torna alla settimana corrente")}
+            if(agenda.canCreate&&chosen.isNotBlank()){
+                TextButton(onClick={onCreate("task",chosen)},enabled=!busy){Text("+ Nuova scadenza / attività")}
+                TextButton(onClick={onCreate("appointment",chosen)},enabled=!busy){Text("+ Nuovo appuntamento")}
+            }
         }
     }
     val label=when(filter){"done"->"Archivio · Completati";"today"->"Impegni di oggi";"doing"->"In corso";"waiting"->"In attesa";"tasks"->"Scadenze e attività";"appointments"->"Appuntamenti";"todo"->"Da fare";"urgent"->"Urgenti";"review"->"Da verificare";"late"->"Scadute";"past"->"Appuntamenti trascorsi";"all"->"Tutte le voci aperte";"undated"->"Senza data";else->ItalianDateTime.date(chosen).ifBlank{"Scadenze e appuntamenti della settimana"}}
@@ -210,11 +214,11 @@ internal fun WorkScreen(connected:Boolean,agenda:WorkAgenda?,busy:Boolean,error:
 }
 
 @Composable
-internal fun WorkCreateDialog(kind:String,busy:Boolean,error:String,save:(JSONObject)->Unit,close:()->Unit){
+internal fun WorkCreateDialog(kind:String,busy:Boolean,error:String,save:(JSONObject)->Unit,initialDay:String="",close:()->Unit){
     val appointment=kind=="appointment"
     val requestId=remember(kind){java.util.UUID.randomUUID().toString().replace("-","")}
     var title by remember(kind){mutableStateOf("")}
-    var date by remember(kind){mutableStateOf("")}
+    var date by remember(kind,initialDay){mutableStateOf(initialDay)}
     var time by remember(kind){mutableStateOf("")}
     var description by remember(kind){mutableStateOf("")}
     var priority by remember(kind){mutableStateOf("normal")}

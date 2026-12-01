@@ -75,6 +75,11 @@ class MainActivity : ComponentActivity() {
     private var privateEditor by mutableStateOf<JSONObject?>(null)
     private var showCreateMenu by mutableStateOf(false)
     private var workCreateKind by mutableStateOf<String?>(null)
+    private var workCreateDay by mutableStateOf("")
+    private fun openWorkCreate(kind:String,day:String=""){
+        if(locked||workBusy||workAgenda?.canCreate!=true)return
+        workError="";workCreateDay=day;workCreateKind=kind;showCreateMenu=false
+    }
     private var workEdit by mutableStateOf<JSONObject?>(null)
     private var workCompleted by mutableStateOf<List<WorkItem>?>(null)
     private var privateProblem by mutableStateOf("")
@@ -1124,7 +1129,7 @@ class MainActivity : ComponentActivity() {
             PrivateItemEditor(item,personalAppearance,!busy,error,::savePrivateItem,::deletePrivateItem,::snoozePrivateItem,{PrivateAttachments(item)}){privateEditor=null;error=""}
         }
         if(!locked)workCreateKind?.let { kind ->
-            WorkCreateDialog(kind,workBusy,workError,::createWork){workCreateKind=null;workError=""}
+            WorkCreateDialog(kind,workBusy,workError,::createWork,workCreateDay){workCreateKind=null;workCreateDay="";workError=""}
         }
         if(!locked) editor?.let { e -> TravelEditDialog(e,busy,error,{editor=null;error=""},{submitEditor(e,it)}) }
         Scaffold(containerColor = Navy,
@@ -1142,7 +1147,7 @@ class MainActivity : ComponentActivity() {
                             } else Text("NextDo", color=White, fontWeight=FontWeight.ExtraBold, fontSize=20.sp)
                             Text(if(locked) "ACCESSO PROTETTO" else area.subtitle, color=if(area==NextDoArea.WORK&&!locked) (if(eleganceStyle) Sand else Color(0xFF83B6FF)) else Teal, fontSize=10.sp, fontWeight=FontWeight.Bold)
                         }
-                        if(!locked && area in listOf(NextDoArea.HOME,NextDoArea.PERSONAL,NextDoArea.WORK)) {
+                        if(!locked && area in listOf(NextDoArea.HOME,NextDoArea.PERSONAL,NextDoArea.WORK,NextDoArea.TRIPS)) {
                             Box {
                                 IconButton(onClick={showCreateMenu=true},enabled=!busy) {
                                     Icon(Icons.Default.Add,"Nuovo impegno",tint=Teal)
@@ -1162,14 +1167,14 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                   }
-                                  if(area!=NextDoArea.PERSONAL){
+                                  if(area!=NextDoArea.PERSONAL&&area!=NextDoArea.TRIPS){
                                     if(workAgenda?.canCreate==true){
                                         for((kind,label) in listOf("task" to "Nuova scadenza / attività di lavoro", "appointment" to "Nuovo appuntamento di lavoro")){
                                             DropdownMenuItem(text={Text(label)},onClick={
                                                 if(area==NextDoArea.HOME)openArea(NextDoArea.WORK)
                                                 showCreateMenu=false
                                                 workError=""
-                                                workCreateKind=kind
+                                                openWorkCreate(kind)
                                             })
                                         }
                                     }else if(area==NextDoArea.WORK){
@@ -1233,19 +1238,19 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     area==NextDoArea.TRIPS -> ConnectionScreen()
-                    area==NextDoArea.WORK -> WorkScreen(workConnection!=null,workAgenda,workBusy,workError,connection?.str("url").orEmpty(),{url,code->pairWork(url,code)},{refreshWork(includeCompleted=true)},{id->loadWorkDetail(id)},{disconnectWork()},{id,rev->ackWork(id,rev)},workFilter,workCompleted,::refreshWorkCompleted)
+                    area==NextDoArea.WORK -> WorkScreen(workConnection!=null,workAgenda,workBusy,workError,connection?.str("url").orEmpty(),{url,code->pairWork(url,code)},{refreshWork(includeCompleted=true)},{id->loadWorkDetail(id)},{disconnectWork()},{id,rev->ackWork(id,rev)},workFilter,workCompleted,::refreshWorkCompleted,{kind,day->openWorkCreate(kind,day)})
                     area==NextDoArea.PERSONAL -> {
                         if(privateSection.isBlank())PersonalLanding(
                             !busy,personalAppearance,session.isNotBlank()&&personalAppearance!=null,appearanceError,
                             appearancePhoto!=null&&connection?.let{timelineOwner(it)==appearancePhotoOwner}==true,
                             {savePersonalAppearance(it)},{chooseAppearancePhoto()},{uploadAppearancePhoto()},
-                            privateAgenda,{privateSection=it},privateAlertsEnabled,{togglePrivateAlerts()}, {connection?.str("url")?.takeIf{it.isNotBlank()}?.let{launchExternal(it)}}){openArea(NextDoArea.TRIPS)}
+                            privateAgenda,{privateSection=it},privateAlertsEnabled,{togglePrivateAlerts()}, {connection?.str("url")?.takeIf{it.isNotBlank()}?.let{launchExternal(it)}},{item->error="";privateEditor=item}){openArea(NextDoArea.TRIPS)}
                         else PrivateAgendaScreen(privateSection,privateAgenda,personalAppearance,session.isNotBlank()&&!busy,privateProblem,{privateSection=""},{refreshPrivateAgenda()},
                             {item->error="";privateEditor=item},
                             {item->savePrivateItem(item.str("id"),JSONObject().put("status","done").put("expected_due",item.opt("due_at")?:JSONObject.NULL))})
                     }
                     area==NextDoArea.SETTINGS -> SettingsLanding()
-                    else -> NextDoDashboard(!busy,session.isNotBlank(),offlineMeta!=null,workAgenda,workConnection!=null,workBusy,workError,{filter->openArea(NextDoArea.WORK);workFilter=filter},{id->loadWorkDetail(id)},{refreshWork()}){openArea(it)}
+                    else -> NextDoDashboard(!busy,session.isNotBlank(),offlineMeta!=null,workAgenda,workConnection!=null,workBusy,workError,{filter->openArea(NextDoArea.WORK);workFilter=filter},{id->loadWorkDetail(id)},{refreshWork()},{kind,day->openWorkCreate(kind,day)}){openArea(it)}
                 }
                 Spacer(Modifier.height(12.dp))
             }

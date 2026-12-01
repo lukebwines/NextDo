@@ -87,7 +87,7 @@ private fun StatusTile(label:String,icon:ImageVector,accent:Color,modifier:Modif
     }
 }
 @Composable
-internal fun NextDoDashboard(enabled:Boolean,connected:Boolean,hasOffline:Boolean,agenda:WorkAgenda?,workConnected:Boolean,workBusy:Boolean,workError:String,openWork:(String)->Unit,onDetail:(Long)->Unit,onRefresh:()->Unit,open:(NextDoArea)->Unit) {
+internal fun NextDoDashboard(enabled:Boolean,connected:Boolean,hasOffline:Boolean,agenda:WorkAgenda?,workConnected:Boolean,workBusy:Boolean,workError:String,openWork:(String)->Unit,onDetail:(Long)->Unit,onRefresh:()->Unit,onCreate:(String,String)->Unit,open:(NextDoArea)->Unit) {
     Text("La tua dashboard",fontSize=29.sp,fontWeight=FontWeight.ExtraBold,color=ShellWhite)
     Text(ItalianDateTime.date(LocalDate.now()),color=ShellMuted,fontSize=14.sp)
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
@@ -108,9 +108,9 @@ internal fun NextDoDashboard(enabled:Boolean,connected:Boolean,hasOffline:Boolea
             Text(if(todayCount==0) "Agenda di oggi" else "Oggi · $todayCount impegni",color=WorkBlue)
         }
     }
-    if(MaterialTheme.colorScheme.primary==Color(0xFF68C9BC)&&agenda!=null){
+    if(agenda!=null){
         val today=runCatching{LocalDate.parse(agenda.today)}.getOrDefault(LocalDate.now())
-        EleganceCalendar(agenda.items.map{t->EleganceCalendarItem(t.day,t.title,t.kind,t.status=="review"){onDetail(t.id)}},today,enabled&&!workBusy)
+        EleganceCalendar(agenda.items.map{t->EleganceCalendarItem(t.day,t.title,t.kind,t.status=="review"){onDetail(t.id)}},today,enabled&&!workBusy,onCreate=if(agenda.canCreate)onCreate else null)
         EleganceWorkProgress(agenda,openWork,enabled&&!workBusy)
     }
     ShellCard("Professionale","Agenda, scadenze e appuntamenti",Icons.Default.Work,WorkBlue,enabled,{open(NextDoArea.WORK)}) {
@@ -160,7 +160,7 @@ internal fun NextDoDashboard(enabled:Boolean,connected:Boolean,hasOffline:Boolea
     }
 }
 @Composable
-internal fun PersonalLanding(enabled:Boolean,appearance:JSONObject?,connected:Boolean,problem:String,photoPending:Boolean,save:(JSONObject)->Unit,choosePhoto:()->Unit,uploadPhoto:()->Unit,items:List<JSONObject>?,openItems:(String)->Unit,alertsEnabled:Boolean,toggleAlerts:()->Unit,openTransfers:()->Unit,openTrips:()->Unit) {
+internal fun PersonalLanding(enabled:Boolean,appearance:JSONObject?,connected:Boolean,problem:String,photoPending:Boolean,save:(JSONObject)->Unit,choosePhoto:()->Unit,uploadPhoto:()->Unit,items:List<JSONObject>?,openItems:(String)->Unit,alertsEnabled:Boolean,toggleAlerts:()->Unit,openTransfers:()->Unit,editItem:(JSONObject)->Unit,openTrips:()->Unit) {
     val theme=appearance?.optString("theme","dark")?:"dark"
     val palette=appearance?.optString("palette","ocean")?:"ocean"
     val background=appearance?.optString("background","gradient")?:"gradient"
@@ -196,10 +196,10 @@ internal fun PersonalLanding(enabled:Boolean,appearance:JSONObject?,connected:Bo
             }
         }
     }
-    if(MaterialTheme.colorScheme.primary==Color(0xFF68C9BC)&&items!=null&&!light){
+    if(items!=null&&connected){
         EleganceCalendar(items.filter{it.str("status")!="done"&&it.str("due_at").take(10).matches(Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}"))}.map{x->
-            EleganceCalendarItem(x.str("due_at").take(10),x.str("title"),x.str("kind"),x.str("status")=="review"){openItems(x.str("kind"))}
-        },enabled=enabled)
+            EleganceCalendarItem(x.str("due_at").take(10),x.str("title"),x.str("kind"),x.str("status")=="review"){editItem(x)}
+        },enabled=enabled,onCreate={kind,day->editItem(JSONObject().put("kind",kind).put("due_at",day))},personal=true)
     }
     Card(colors=CardDefaults.cardColors(containerColor=cardColor),shape=RoundedCornerShape(18.dp)){
         Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
@@ -302,7 +302,7 @@ internal fun PrivateItemEditor(item:JSONObject,appearance:JSONObject?,enabled:Bo
     var title by remember(item){mutableStateOf(item.str("title"))}
     var desc by remember(item){mutableStateOf(item.str("description"))}
     var type by remember(item){mutableStateOf(item.str("kind").ifBlank{kind})}
-    var day by remember(item){mutableStateOf(if(id.isBlank()&&kind!="task")LocalDate.now().toString() else item.str("due_at").takeIf{it!="null"}.orEmpty().take(10))}
+    var day by remember(item){mutableStateOf(item.str("due_at").takeIf{it!="null"}.orEmpty().take(10).ifBlank{if(id.isBlank()&&kind!="task")LocalDate.now().toString() else ""})}
     var time by remember(item){mutableStateOf(item.str("due_at").takeIf{it.length>=16}.orEmpty().drop(11).take(5))}
     var status by remember(item){mutableStateOf(item.str("status").ifBlank{"todo"})}
     var priority by remember(item){mutableStateOf(item.str("priority").ifBlank{"normal"})}
