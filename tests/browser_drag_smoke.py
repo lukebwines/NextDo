@@ -429,7 +429,7 @@ def main():
      weather_page.locator('.roadmap-stops').get_by_role('heading',name='1. Synthetic hotel GPS',exact=True).wait_for()
      weather_page.locator('.roadmap-map > summary').click()
      assert weather_page.locator('.roadmap-map svg').is_visible()
-     assert weather_page.locator('.roadmap-map svg text').first.inner_text()=='1'
+     assert weather_page.locator('.roadmap-map svg text').first.text_content()=='1'
      for width in (390,360):
       weather_page.set_viewport_size({'width':width,'height':844})
       assert weather_page.locator('.roadmap-next').is_visible()
