@@ -1902,6 +1902,72 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+    @Composable private fun RoadmapTools(t:TripPackage,d:JSONObject){
+        val date=d.str("date")
+        val points=d.arr("route_points")
+        val resolved=points.mapNotNull{roadmapLocation(t,it)}
+        val modes=listOf("drive" to "Auto","walk" to "A piedi","bicycle" to "Bicicletta")
+        val mode=d.str("route_mode").ifBlank{"drive"}
+        var newStop by remember(t.id,date){mutableStateOf(false)}
+        var manualId by remember(t.id,date){mutableStateOf<String?>(null)}
+        var name by remember(t.id,date){mutableStateOf("")}
+        var address by remember(t.id,date){mutableStateOf("")}
+        var saved by remember(t.id,date){mutableStateOf(false)}
+        var routeResult by remember(t.id,date,t.revision){mutableStateOf<JSONObject?>(null)}
+        val farApart=resolved.withIndex().any{(i,p)->resolved.drop(i+1).any{q->
+            val lat1=p.optDouble("lat");val lon1=p.optDouble("lon")
+            val lat2=q.optDouble("lat");val lon2=q.optDouble("lon")
+            if(!lat1.isFinite()||!lat2.isFinite()||!lon1.isFinite()||!lon2.isFinite())false else {
+                val a=Math.toRadians(lat2-lat1);val b=Math.toRadians(lon2-lon1)
+                val h=kotlin.math.sin(a/2)*kotlin.math.sin(a/2)+kotlin.math.cos(Math.toRadians(lat1))*kotlin.math.cos(Math.toRadians(lat2))*kotlin.math.sin(b/2)*kotlin.math.sin(b/2)
+                2*6371000*kotlin.math.asin(kotlin.math.sqrt(h.coerceIn(0.0,1.0)))>250000
+            }
+        }}
+        val routeReady=points.size in 2..15&&points.size==resolved.size&&resolved.all{it.optDouble("lat").isFinite()&&it.optDouble("lon").isFinite()}&&!farApart
+        TravelCard("Organizzazione e calcolo percorso"){
+            if(canEdit()){
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp)){
+                    modes.forEach{(value,label)->FilterChip(selected=mode==value,onClick={roadmapEdit(t,date,"mode",JSONObject().put("mode",value))},label={Text(label,fontSize=11.sp)},enabled=!busy)}
+                }
+                Action("+ Nuova tappa",!busy&&points.size<30){manualId=null;name="";address="";newStop=true}
+                TextButton(onClick={saved=true},enabled=!busy&&points.size<30){Text("Aggiungi luogo già salvato")}
+                points.filter{it.str("booking_id").isBlank()&&it.str("location_id").isBlank()}.forEach{p->
+                    TextButton(onClick={manualId=p.str("id");name=p.str("label");address=p.str("address");newStop=true},enabled=!busy){Text("Modifica · "+p.str("label"))}
+                }
+            }
+            Text(if(farApart)"Le tappe appartengono ad aree geografiche distanti. Organizza percorsi terrestri separati." else "Calcola solo per spostamenti terrestri compatibili.",color=Muted,fontSize=12.sp)
+            if(canEdit())Action("Calcola distanza e tempi",routeReady&&!busy){
+                val cfg=connection?:return@Action;val token=session
+                task({TravelApi(cfg.str("url")).obj("/trips/"+segment(t.id)+"/roadmap-route",token,JSONObject().put("date",date).put("revision",t.revision))}){routeResult=it}
+            }
+            routeResult?.let{result->
+                Text(String.format(java.util.Locale.ITALY,"%.1f km · %.0f min",result.optDouble("distance_m")/1000,result.optDouble("duration_s")/60),fontWeight=FontWeight.Bold)
+                Text(result.str("source")+" · non comprende soste o traffico in tempo reale.",fontSize=12.sp,color=Muted)
+                result.arr("legs").forEachIndexed{i,leg->Text((resolved.getOrNull(i)?.str("label")?:"")+" → "+(resolved.getOrNull(i+1)?.str("label")?:"")+String.format(java.util.Locale.ITALY," · %.1f km · %.0f min",leg.optDouble("distance_m")/1000,leg.optDouble("duration_s")/60),fontSize=12.sp)}
+            }
+        }
+        if(newStop)AlertDialog(onDismissRequest={newStop=false},title={Text(if(manualId==null)"Nuova tappa" else "Modifica tappa")},text={
+            Column(verticalArrangement=Arrangement.spacedBy(8.dp)){
+                OutlinedTextField(value=name,onValueChange={name=it},label={Text("Nome")},singleLine=true)
+                OutlinedTextField(value=address,onValueChange={address=it},label={Text("Indirizzo")})
+                Text("Usa Prepara mappa della giornata per individuare le coordinate.",fontSize=12.sp)
+            }
+        },confirmButton={TextButton(onClick={
+            val fields=JSONObject().put("label",name.trim()).put("address",address.trim())
+            manualId?.let{fields.put("id",it)}
+            roadmapEdit(t,date,if(manualId==null)"add_manual" else "edit_manual",fields);newStop=false
+        },enabled=!busy&&name.isNotBlank()&&name.length<=500&&address.length<=500){Text("Salva tappa")}},
+          dismissButton={TextButton(onClick={newStop=false}){Text("Annulla")}})
+        if(saved)AlertDialog(onDismissRequest={saved=false},title={Text("Seleziona un luogo salvato")},text={
+            Column(Modifier.heightIn(max=400.dp).verticalScroll(rememberScrollState())){
+                t.bookings.filterNot{Regex("annullat|cancellat|cancelled",RegexOption.IGNORE_CASE).containsMatchIn(it.str("status"))}.forEach{booking->
+                    booking.arr("locations").filterNot{loc->points.any{it.str("booking_id")==booking.str("id")&&it.str("location_id")==loc.str("id")}}.forEach{loc->
+                        TextButton(onClick={saved=false;roadmapEdit(t,date,"add",JSONObject().put("booking_id",booking.str("id")).put("location_id",loc.str("id")))},enabled=!busy){Text(booking.str("title")+" · "+loc.str("label"))}
+                    }
+                }
+            }
+        },confirmButton={TextButton(onClick={saved=false}){Text("Chiudi")}})
+    }
     @Composable private fun DailyRoadmapMap(t:TripPackage,d:JSONObject){
         val date=d.str("date")
         val points=d.arr("route_points")
@@ -1965,7 +2031,7 @@ class MainActivity : ComponentActivity() {
                     MapActions(chosenLoc)
                 }else Text("Luogo collegato non disponibile.",color=Sand)
                 Text(if(chosen.optBoolean("reached"))"Raggiunta" else "Da raggiungere",color=if(chosen.optBoolean("reached"))Color(0xFF42D69B) else Muted)
-                if(canEdit())Action(if(chosen.optBoolean("reached"))"Segna da raggiungere" else "Segna raggiunta",!busy){roadmapProgress(t,date,chosen)}
+                if(canEdit())Action(if(chosen.optBoolean("reached"))"Segna da raggiungere" else "Segna raggiunta",!busy){selectedId=chosen.str("id");roadmapProgress(t,date,chosen)}
             }
             Text("Elenco tappe",fontWeight=FontWeight.Bold,color=White)
             points.forEachIndexed{index,p->
@@ -1982,7 +2048,7 @@ class MainActivity : ComponentActivity() {
             }
             TextButton(onClick={organize=!organize}){Text(if(organize)"Chiudi organizzazione tappe" else "Organizza tappe")}
         }
-        if(organize){RoadmapStops(t,d);SuggestedDestinations(t,d)}
+        if(organize){RoadmapStops(t,d);RoadmapTools(t,d);SuggestedDestinations(t,d)}
         val pending=preview
         if(pending!=null){
             val rows=pending.arr("rows")
