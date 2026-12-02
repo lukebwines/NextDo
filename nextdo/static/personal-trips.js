@@ -772,7 +772,7 @@ const NextDoPersonal=(()=>{
  function roadmapLocations(d){
   const points=d.route_points||[],pending=points.find(p=>!p.reached&&resolveRoadPoint(p));
   const next=pending&&resolveRoadPoint(pending);
-  const top=card('Prossima destinazione',next?node('h2','',next.label):paragraph(points.length?'Nessuna tappa disponibile da raggiungere.':'Organizza le tappe della giornata per avere la navigazione pronta.'),next&&paragraph(next.address||next.role||''),next&&paragraph(located(next)?'GPS pronto · '+next.lat+', '+next.lon:'Coordinate da verificare'),next&&locationNav(next),btn('Organizza tappe',()=>routeEditor(d),'small'));
+  const top=card('Prossima destinazione',next?node('h2','',next.label):paragraph(points.length?'Nessuna tappa disponibile da raggiungere.':'Organizza le tappe della giornata per avere la navigazione pronta.'),next?paragraph(next.address||next.role||''):null,next?paragraph(located(next)?'GPS pronto · '+next.lat+', '+next.lon:'Coordinate da verificare'):null,next?locationNav(next):null,btn('Organizza tappe',()=>routeEditor(d),'small'));
   top.classList.add('roadmap-next');
   const strip=el('div',{class:'roadmap-strip','aria-label':'Sequenza delle tappe'});
   for(const [i,p] of points.entries()){
@@ -788,10 +788,32 @@ const NextDoPersonal=(()=>{
   }
   return el('section',{class:'roadmap-plan'},[top,strip,stops]);
  }
+ function roadmapMap(d){
+  const stops=(d.route_points||[]).map((p,i)=>({p:resolveRoadPoint(p),i})).filter(x=>located(x.p));
+  const box=el('details',{class:'card travel-card roadmap-map'});box.append(el('summary',{text:'Mappa della giornata'}));
+  if(!stops.length){box.append(paragraph('Aggiungi tappe con coordinate confermate per visualizzare la mappa.'));return box}
+  const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');
+  svg.setAttribute('viewBox','0 0 768 768');svg.setAttribute('role','img');svg.setAttribute('aria-label','Posizioni delle tappe della giornata');
+  const merc=p=>{const lat=Math.max(-85.05112878,Math.min(85.05112878,p.lat))*Math.PI/180;return [(p.lon+180)/360,(1-Math.asinh(Math.tan(lat))/Math.PI)/2]};
+  const anchor=merc(stops[0].p)[0],xy=p=>{const [x,y]=merc(p);return [anchor+((x-anchor+1.5)%1)-.5,y]};
+  const xs=stops.map(x=>xy(x.p)[0]),ys=stops.map(x=>xy(x.p)[1]);
+  const minX=Math.min(...xs),maxX=Math.max(...xs),minY=Math.min(...ys),maxY=Math.max(...ys);
+  const z=Math.max(0,Math.min(18,Math.floor(Math.log2(1/Math.max(1e-9,maxX-minX,maxY-minY))))),n=2**z,cx=Math.floor((minX+maxX)/2*n),cy=Math.max(0,Math.min(n-1,Math.floor((minY+maxY)/2*n)));
+  const project=p=>{const [x,y]=xy(p);return [(x*n-cx+1)*256,(y*n-cy+1)*256]};
+  const make=(tag,attrs)=>{const a=document.createElementNS(ns,tag);Object.entries(attrs).forEach(([k,v])=>a.setAttribute(k,v));svg.append(a);return a};
+  const bg=make('image',{x:0,y:0,width:768,height:768});
+  for(const {p,i} of stops){const [x,y]=project(p);make('circle',{cx:x,cy:y,r:12,fill:'#147ab8',stroke:'white','stroke-width':2});const t=make('text',{x,y:y+4,'text-anchor':'middle','font-size':11,fill:'#fff'});t.textContent=String(i+1)}
+  let x=0,y=0,w=768,h=768;const draw=()=>svg.setAttribute('viewBox',[x,y,w,h].join(' '));
+  const zoom=f=>{if(w*f<40||w*f>2400)return;x+=w*(1-f)/2;y+=h*(1-f)/2;w*=f;h*=f;draw()};
+  const status=paragraph('Posizioni salvate; cartografia non caricata.');
+  const loadMap=btn('Carica cartografia Geoapify',()=>{if(!confirm('Caricare la mappa dell’area? Geoapify riceverà gli indici delle tessere.'))return;loadMap.disabled=true;bg.addEventListener('load',()=>{status.textContent='Geoapify · © OpenMapTiles · © OpenStreetMap contributors';loadMap.disabled=false},{once:true});bg.addEventListener('error',()=>{status.textContent='Cartografia non disponibile. Verifica la chiave Geoapify.';loadMap.disabled=false},{once:true});bg.setAttribute('href','api/personal/trips/'+encodeURIComponent(trip.manifest.trip.id)+'/timeline/map/'+z+'/'+((cx%n+n)%n)+'/'+cy)},'small');
+  box.append(toolbar(loadMap,btn('+ Zoom',()=>zoom(.7),'small'),btn('− Zoom',()=>zoom(1/.7),'small'),btn('Centra',()=>{x=0;y=0;w=768;h=768;draw()},'small')),svg,status,paragraph('Indicatori numerati: posizioni reali salvate, non un tracciato stradale.'),...stops.map(({p,i})=>toolbar(btn((i+1)+'. '+p.label,()=>{const [px,py]=project(p);x=px-150;y=py-150;w=300;h=300;draw()},'small'),locationNav(p))));
+  return box;
+ }
  function roadmapDirectory(){
   const details=el('details',{class:'card travel-card roadmap-directory'});
   details.append(el('summary',{text:'Tutti i luoghi del viaggio · gestione GPS'}));
-  for(const [i,b] of trip.manifest.bookings.entries())details.append(card(b.title,paragraph(b.place||'Luogo originale non definito'),...(b.locations||[]).map(locationLine),toolbar(!(b.locations||[]).length&&navLink(b),btn('Gestisci luoghi',()=>geoEditor(b,i),'small'))));
+  for(const [i,b] of trip.manifest.bookings.entries())details.append(card(b.title,paragraph(b.place||'Luogo originale non definito'),...(b.locations||[]).map(locationLine),toolbar(!(b.locations||[]).length?navLink(b):null,btn('Gestisci luoghi',()=>geoEditor(b,i),'small'))));
   return details;
  }
  const locationLine=p=>el('div',{class:'travel-mini'},[el('div',{},[node('strong','',p.role?p.role+' · '+p.label:p.label),paragraph([p.code,p.address,p.time,located(p)?p.lat+', '+p.lon:'Coordinate da verificare'].filter(Boolean).join(' · '))]),locationNav(p)]);
@@ -884,7 +906,7 @@ const NextDoPersonal=(()=>{
    const d=day.value,match=t=>!d||t.slice(0,10)===d;
    const visits=(data?.visits||[]).filter(v=>match(v.startTime)),acts=(data?.activities||[]).filter(a=>match(a.startTime));
    const paths=(data?.paths||[]).flatMap(p=>{const groups=[];let g=[];for(const x of p){if(match(x.time))g.push(x);else if(g.length){groups.push(g);g=[]}}if(g.length)groups.push(g);return groups});
-   const plans=trip.manifest.days.filter(v=>!d||v.date===d).map(v=>(v.route_points||[]).filter(p=>Number.isFinite(p.lat)&&Number.isFinite(p.lon))).filter(p=>p.length);
+   const plans=trip.manifest.days.filter(v=>!d||v.date===d).map(v=>(v.route_points||[]).map(resolveRoadPoint).filter(located)).filter(p=>p.length);
    const pts=paths.flat().concat(visits.map(v=>v.location),acts.flatMap(a=>[a.first,a.last]),plans.flat());
    const known=acts.filter(a=>a.distanceMeters!=null),minutes=Math.round(acts.reduce((s,a)=>s+Math.max(0,Date.parse(a.endTime)-Date.parse(a.startTime)),0)/60000);
    out.append(card('Riepilogo',paragraph((data?data.from+' — '+data.to+' · ':'')+visits.length+' visite · '+acts.length+' spostamenti · '+plans.flat().length+' tappe geolocalizzate previste'),paragraph((known.length?(known.reduce((s,a)=>s+a.distanceMeters,0)/1000).toLocaleString('it-IT',{maximumFractionDigits:1})+' km registrati':'Distanza non disponibile')+' · '+minutes+' min negli spostamenti registrati. Orari originali locali; gli eventi sono attribuiti alla data di inizio.')));
@@ -1091,13 +1113,13 @@ const NextDoPersonal=(()=>{
    const d=m.days.find(x=>x.date===selected)||m.days[0];if(!d)return;
    root.append(el('div',{class:'travel-days'},m.days.map(day=>btn(dayFmt(day.date),()=>{selected=day.date;render(main)},day.date===d.date?'primary':'small'))));
    root.append(card([d.date,d.place,d.headline].filter(Boolean).join(' · '),spotPhoto(m.travel_photos?.['day:'+d.date]),paragraph(d.description),toolbar(btn('Foto della giornata',()=>coverEditor('day:'+d.date,d.place||d.headline),'small'),btn('Modifica giornata',()=>dayEdit(d),'small'),btn('+ Evento',()=>eventEdit(d,{},-1),'primary'))));
-   root.append(roadmapLocations(d),routeCard(d),roadmapDirectory());
+   root.append(roadmapLocations(d),roadmapMap(d),routeCard(d),roadmapDirectory());
    const timeline=el('div',{class:'travel-timeline'});root.append(timeline);
    for(const [i,e] of d.events.entries()){
     const b=m.bookings.find(x=>x.id===e.bid),g=m.guides.find(x=>x.id===e.gid);
     const docs=toolbar(...(b?bookingDocs(b).map(a=>doc(a.file,a.label)):[]),b&&safeLink(b.source,'Fonte'),b&&safeLink(b.extraLink,b.extraLabel||'Link'),g&&doc(g.doc,'PDF guida'),g&&btn('Guide',()=>{tab='guide';render(main)},'small'));
     const fold=docs.childElementCount?el('details',{class:'roadmap-documents'},[el('summary',{text:'Documenti e guide'}),docs]):null;
-    timeline.append(card([e.time,e.title].filter(Boolean).join(' · '),paragraph([e.type,e.warning?'ATTENZIONE':'',e.details].filter(Boolean).join(' · ')),...(b?.locations||[]).map(locationLine),toolbar(b&&!(b.locations||[]).length&&navLink(b),btn('Modifica',()=>eventEdit(d,e,i),'small')),fold))
+    timeline.append(card([e.time,e.title].filter(Boolean).join(' · '),paragraph([e.type,e.warning?'ATTENZIONE':'',e.details].filter(Boolean).join(' · ')),...(b?.locations||[]).map(locationLine),toolbar(b&&!(b.locations||[]).length?navLink(b):null,btn('Modifica',()=>eventEdit(d,e,i),'small')),fold))
    }
    const checks=card('Checklist');for(const [i,c] of d.checks.entries()){
     const cb=el('input',{type:'checkbox',checked:(st.checks[d.date]||[]).includes(i)});cb.addEventListener('change',()=>save(t=>{const a=new Set(t.state.checks[d.date]||[]);cb.checked?a.add(i):a.delete(i);t.state.checks[d.date]=[...a]}).catch(report));checks.append(el('label',{class:'rowtask'},[cb,c]))
