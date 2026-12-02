@@ -128,7 +128,7 @@ jobs:
       - name: Conserva APK firmato per verifica sul dispositivo
         uses: actions/upload-artifact@v4
         with:
-          name: nextdo-android-${{ env.ANDROID_VERSION }}
+          name: nextdo-android-${{ github.event_name == 'push' && '0.2.19' || inputs.version }}
           path: |
             dist/nextdo-viaggi.apk
             dist/nextdo-viaggi.json
