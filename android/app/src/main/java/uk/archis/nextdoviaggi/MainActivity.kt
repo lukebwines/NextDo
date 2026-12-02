@@ -1713,6 +1713,16 @@ class MainActivity : ComponentActivity() {
         val b=t.bookings.firstOrNull{it.str("id")==p.str("booking_id")}?:return null
         return b.arr("locations").firstOrNull{it.str("id")==p.str("location_id")}
     }
+    private fun roadmapEdit(t:TripPackage,day:String,action:String,fields:JSONObject){
+        if(!canEdit()||busy)return
+        val cfg=connection?:return
+        val token=session
+        task({
+            val body=JSONObject(fields.toString()).put("revision",t.revision).put("date",day).put("action",action)
+            val r=TravelApi(cfg.str("url")).obj("/trips/"+segment(t.id)+"/roadmap-edit",token,body)
+            TripPackage(r.getJSONObject("manifest"),r.getJSONObject("state"),emptyMap(),r.getInt("revision"),templates=bookingCatalog(r.optJSONArray("templates")))
+        }){updated->current=updated}
+    }
     private fun roadmapProgress(t:TripPackage,day:String,p:JSONObject){
         if(!canEdit()||busy)return
         val cfg=connection?:return
@@ -1800,7 +1810,7 @@ class MainActivity : ComponentActivity() {
         }
         val points=d.arr("route_points")
         val seen=mutableSetOf<String>()
-        val suggestions=mutableListOf<Pair<JSONObject,List<String>>>()
+        val suggestions=mutableListOf<Triple<JSONObject,JSONObject,List<String>>>()
         for((booking,actions) in entries){
             val kind=bookingModel(booking,t.templates).id
             val locations=booking.arr("locations")
@@ -1811,13 +1821,16 @@ class MainActivity : ComponentActivity() {
             for(loc in selected){
                 if(points.any{it.str("booking_id")==booking.str("id")&&(loc.str("id").isBlank()||it.str("location_id")==loc.str("id"))})continue
                 if(mapQuery(loc).isBlank()&&loc.str("map").isBlank())continue
-                if(seen.add(booking.str("id")+"|"+loc.str("id")))suggestions.add(loc to actions)
+                if(seen.add(booking.str("id")+"|"+loc.str("id")))suggestions.add(Triple(booking,loc,actions))
             }
         }
         if(suggestions.isNotEmpty())TravelCard("Destinazioni dalle prenotazioni","Disponibili senza ricopiare indirizzi. Ordine delle tappe da confermare."){
-            for((loc,actions) in suggestions){
+            for((booking,loc,actions) in suggestions){
                 if(actions.isNotEmpty())Text(actions.joinToString(" / "),color=Muted)
                 Location(loc)
+                if(canEdit()&&loc.str("id").isNotBlank())Action("Aggiungi alla sequenza",!busy){
+                    roadmapEdit(t,d.str("date"),"add",JSONObject().put("booking_id",booking.str("id")).put("location_id",loc.str("id")))
+                }
             }
         }
     }
@@ -1825,7 +1838,7 @@ class MainActivity : ComponentActivity() {
         val points=d.arr("route_points")
         val next=points.firstOrNull{!it.optBoolean("reached")&&roadmapLocation(t,it)!=null}
         val destination=next?.let{roadmapLocation(t,it)}
-        TravelCard("Prossima destinazione",destination?.str("label")?:if(points.isEmpty())"Organizza le tappe della giornata dal Web." else "Nessuna tappa disponibile da raggiungere."){
+        TravelCard("Prossima destinazione",destination?.str("label")?:if(points.isEmpty())"Aggiungi le destinazioni dalle prenotazioni alla sequenza." else "Nessuna tappa disponibile da raggiungere."){
             if(destination!=null){
                 Text(destination.str("address"),color=Muted)
                 MapActions(destination)
@@ -1835,7 +1848,16 @@ class MainActivity : ComponentActivity() {
             val loc=roadmapLocation(t,p)
             TravelCard("${i+1}. "+(loc?.str("label")?:p.str("label")),when{p.optBoolean("reached")->"Raggiunta";p===next->"Prossima tappa";else->"Da raggiungere"}){
                 if(loc!=null)Location(loc) else Text("Luogo collegato non disponibile. Aggiorna la Roadmap dal Web.",color=Sand)
-                if(canEdit())Action(if(p.optBoolean("reached"))"Segna da raggiungere" else "Segna raggiunta",!busy){roadmapProgress(t,d.str("date"),p)}
+                if(canEdit()){
+                    Action(if(p.optBoolean("reached"))"Segna da raggiungere" else "Segna raggiunta",!busy){roadmapProgress(t,d.str("date"),p)}
+                    var confirmRemove by remember(t.id,d.str("date"),p.str("id")){mutableStateOf(false)}
+                    Row {
+                        IconButton(onClick={roadmapEdit(t,d.str("date"),"move",JSONObject().put("id",p.str("id")).put("delta",-1))},enabled=!busy&&i>0){Icon(Icons.Default.KeyboardArrowUp,"Sposta prima")}
+                        IconButton(onClick={roadmapEdit(t,d.str("date"),"move",JSONObject().put("id",p.str("id")).put("delta",1))},enabled=!busy&&i<points.lastIndex){Icon(Icons.Default.KeyboardArrowDown,"Sposta dopo")}
+                        TextButton(onClick={confirmRemove=true},enabled=!busy){Text("Rimuovi",color=Sand)}
+                    }
+                    if(confirmRemove)AlertDialog(onDismissRequest={confirmRemove=false},title={Text("Rimuovere la tappa?")},text={Text("La prenotazione e il luogo salvato restano disponibili.")},confirmButton={TextButton(onClick={confirmRemove=false;roadmapEdit(t,d.str("date"),"remove",JSONObject().put("id",p.str("id")))}){Text("Rimuovi")}},dismissButton={TextButton(onClick={confirmRemove=false}){Text("Annulla")}})
+                }
             }
         }
         var expanded by remember(t.id,d.str("date")){mutableStateOf(false)}
