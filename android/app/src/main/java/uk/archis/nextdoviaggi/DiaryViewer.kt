@@ -2,6 +2,17 @@ package uk.archis.nextdoviaggi
 
 import android.graphics.Bitmap
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import kotlinx.coroutines.CancellationException
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
@@ -139,51 +150,104 @@ fun DiaryViewer(t:TripPackage,data:JSONObject?,loadMap:((Int,Int,Int,(Bitmap)->U
     }
 }
 
-/** Roadmap map: saved positions only, no assumed road or flight segments. */
+/** Map-first Roadmap, using saved positions and real server cartography. */
 @Composable
-fun RoadmapMap(locations:List<Pair<Int,JSONObject>>,loadMap:((Int,Int,Int,(Bitmap)->Unit)->Unit)?,busy:Boolean,onNavigate:(JSONObject)->Unit){
+fun RoadmapMap(locations:List<Pair<Int,JSONObject>>,loadMap:(suspend (Int,Int,Int)->Bitmap)?,busy:Boolean,selected:Int?,onSelect:(Int)->Unit){
     val stops=locations.mapNotNull{(index,location)->point(location)?.let{Triple(index,location,it)}}
-    val view=frame(stops.map{it.third})
-    if(view==null){Text("Conferma le coordinate delle tappe per visualizzare la mappa.",fontSize=13.sp);return}
+    if(stops.isEmpty()){Text("Nessuna tappa con coordinate. Usa «Prepara mappa della giornata».",fontSize=13.sp);return}
     val identity=stops.map{it.first to it.third}
-    var bitmap by remember(identity,view){mutableStateOf<Bitmap?>(null)}
-    var zoom by remember(identity){mutableStateOf(1f)}
-    var pan by remember(identity){mutableStateOf(Offset.Zero)}
-    var confirm by remember(identity){mutableStateOf(false)}
-    var selected by remember(identity){mutableStateOf<Int?>(null)}
+    fun distance(a:DiaryPoint,b:DiaryPoint):Double{
+        val dLat=(b.lat-a.lat)*PI/180;val dLon=(b.lon-a.lon)*PI/180
+        val h=sin(dLat/2).pow(2)+cos(a.lat*PI/180)*cos(b.lat*PI/180)*sin(dLon/2).pow(2)
+        return 2*6371000*asin(sqrt(h.coerceIn(0.0,1.0)))
+    }
+    val groups=remember(identity){
+        val result=mutableListOf<MutableList<Int>>()
+        for((index,_,p) in stops){
+            val existing=result.firstOrNull{g->g.any{n->distance(stops.first{it.first==n}.third,p)<250000}}
+            if(existing!=null)existing.add(index) else result.add(mutableListOf(index))
+        }
+        result.map{it.toList()}
+    }
+    fun areaName(index:Int):String{
+        val loc=stops.first{it.first==index}.second
+        val raw=loc.str("geocoded_address").ifBlank{loc.str("address")}
+        val parts=raw.split(",").map{it.trim()}.filter{it.isNotBlank()}
+        return parts.drop(1).dropLast(1).map{it.replace(Regex("^\\d{4,6}\\s*"),"").replace(Regex("\\s+[A-Z]{2}$"),"").trim()}
+            .filter{it.isNotBlank()&&!Regex("^[A-Z]{2}(?:\\s*\\d.*)?$").matches(it)&&!it.all(Char::isDigit)}
+            .lastOrNull()?:loc.str("label").ifBlank{"Area"}
+    }
+    var area by remember(identity){mutableStateOf(-1)}
+    val active=if(area in groups.indices)stops.filter{it.first in groups[area]} else stops
+    val view=frame(active.map{it.third})?:return
+    var bitmap by remember(view){mutableStateOf<Bitmap?>(null)}
+    var mapError by remember(view){mutableStateOf(false)}
+    var retry by remember(view){mutableIntStateOf(0)}
+    var zoom by remember(view){mutableFloatStateOf(1f)}
+    var pan by remember(view){mutableStateOf(Offset.Zero)}
+    LaunchedEffect(view,loadMap!=null,retry){
+        bitmap=null;mapError=false
+        if(loadMap!=null)try{bitmap=loadMap(view.z,view.tileX,view.y)}
+        catch(e:CancellationException){throw e}
+        catch(_:Exception){mapError=true}
+    }
+    LaunchedEffect(selected,identity){
+        if(selected!=null&&area>=0&&selected !in groups.getOrElse(area){emptyList()}){
+            area=groups.indexOfFirst{selected in it}
+        }
+    }
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)){
+        FilterChip(selected=area<0,onClick={area=-1},label={Text("Panoramica")})
+        if(groups.size>1)groups.forEachIndexed{i,g->
+            FilterChip(selected=area==i,onClick={area=i},label={Text(areaName(g.first()))})
+        }
+    }
     Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
         TextButton(onClick={zoom=(zoom*1.4f).coerceAtMost(12f)}){Text("+ Zoom")}
         TextButton(onClick={zoom=(zoom/1.4f).coerceAtLeast(.5f)}){Text("− Zoom")}
-        TextButton(onClick={zoom=1f;pan=Offset.Zero;selected=null}){Text("Centra")}
+        TextButton(onClick={zoom=1f;pan=Offset.Zero}){Text("Centra")}
     }
-    Canvas(Modifier.fillMaxWidth().aspectRatio(1f).clipToBounds().background(Color(0xFF162C3F)).pointerInput(identity){
-        detectDragGestures{change,drag->change.consume();pan+=drag}
-    }){
-        val k=size.width/768f
-        withTransform({translate(pan.x,pan.y);scale(zoom,zoom,center)}){
-            bitmap?.let{drawImage(it.asImageBitmap(),dstOffset=IntOffset.Zero,dstSize=IntSize(size.width.toInt(),size.height.toInt()))}
-            for((index,_,location) in stops){
-                val p=view.project(location)*k
-                val radius=14.dp.toPx()/zoom
-                drawCircle(Color.White,radius+1.5.dp.toPx()/zoom,p)
-                drawCircle(if(selected==index)Color(0xFFE58617) else Color(0xFF147AB8),radius,p)
-                val paint=android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply{
-                    color=android.graphics.Color.WHITE;textSize=12.sp.toPx()/zoom;textAlign=android.graphics.Paint.Align.CENTER
-                }
-                drawContext.canvas.nativeCanvas.drawText(index.toString(),p.x,p.y-(paint.ascent()+paint.descent())/2,paint)
+    val density=LocalDensity.current
+    BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(1f).clipToBounds().background(Color(0xFF162C3F))
+        .pointerInput(view){detectDragGestures{change,drag->change.consume();pan+=Offset(drag.x/density.density,drag.y/density.density)}}){
+        val side=maxWidth.value
+        val centers=mutableListOf<Offset>()
+        val markerPositions=active.map{(index,loc,p)->
+            val projected=view.project(p)* (side/768f)
+            val actual=(projected-Offset(side/2,side/2))*zoom+Offset(side/2,side/2)+pan
+            var moved=actual;var attempt=0
+            while(centers.any{(it-moved).getDistance()<42f}&&attempt<30){
+                val angle=(index+attempt+1)*2.399963229728653
+                val radius=44f+attempt*10f
+                moved=actual+Offset((cos(angle)*radius).toFloat(),(sin(angle)*radius).toFloat());attempt++
             }
+            centers.add(moved)
+            Triple(actual,moved,index)
+        }
+        Canvas(Modifier.fillMaxSize()){
+            val scale=density.density
+            withTransform({translate(pan.x*scale,pan.y*scale);scale(zoom,zoom,center)}){
+                bitmap?.let{drawImage(it.asImageBitmap(),dstOffset=IntOffset.Zero,dstSize=IntSize(size.width.toInt(),size.height.toInt()))}
+            }
+            for((actual,moved,_) in markerPositions)if(actual!=moved)
+                drawLine(Color(0xFF24445B),actual*scale,moved*scale,strokeWidth=2.dp.toPx(),pathEffect=PathEffect.dashPathEffect(floatArrayOf(5f,4f)))
+        }
+        for((_,p,index) in markerPositions){
+            val loc=active.first{it.first==index}.second
+            if(p.x in -20f..(side+20f)&&p.y in -20f..(side+20f))Box(
+                Modifier.offset((p.x-20).dp,(p.y-20).dp).size(40.dp)
+                    .background(if(loc.optBoolean("reached"))Color(0xFF159765) else Color(0xFF1689D0),CircleShape)
+                    .border(if(selected==index)3.dp else 2.dp,if(selected==index)Color(0xFFF6D46B) else Color.White,CircleShape)
+                    .clickable{onSelect(index)}
+                    .semantics{contentDescription="Indicatore "+index+": "+loc.str("label")},
+                contentAlignment=Alignment.Center){Text(index.toString(),color=Color.White,fontWeight=FontWeight.Bold)}
         }
     }
-    if(loadMap!=null)TextButton(onClick={confirm=true},enabled=!busy){Text("Carica cartografia Geoapify")}
-    if(bitmap!=null)Text("Geoapify · © OpenMapTiles · © OpenStreetMap contributors",fontSize=10.sp)
-    else Text("Coordinate salvate · sfondo cartografico non caricato.",fontSize=11.sp)
-    if(confirm)AlertDialog(onDismissRequest={confirm=false},title={Text("Caricare la cartografia?")},text={Text("Geoapify riceverà gli indici delle tessere, non il programma del viaggio.")},
-        confirmButton={TextButton(onClick={confirm=false;loadMap?.invoke(view.z,view.tileX,view.y){bitmap=it}}){Text("Carica")}},dismissButton={TextButton(onClick={confirm=false}){Text("Annulla")}})
+    when{
+        bitmap!=null->Text("Geoapify · © OpenMapTiles · © OpenStreetMap contributors",fontSize=10.sp)
+        loadMap==null->Text("Coordinate salvate · cartografia non disponibile offline.",fontSize=11.sp)
+        mapError->{Text("Cartografia non disponibile. Verifica la connessione o la chiave Geoapify.",fontSize=11.sp);TextButton(onClick={retry++},enabled=!busy){Text("Riprova cartografia")}}
+        else->Text("Caricamento cartografia Geoapify…",fontSize=11.sp)
+    }
     Text("Le posizioni numerate non rappresentano un percorso stradale.",fontSize=11.sp)
-    for((index,location,_) in stops){
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
-            TextButton(onClick={selected=index},modifier=Modifier.weight(1f)){Text(index.toString()+". "+location.str("label"))}
-            TextButton(onClick={onNavigate(location)}){Text("Naviga")}
-        }
-    }
 }

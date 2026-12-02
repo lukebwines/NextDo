@@ -11,9 +11,9 @@ def test_candidate_web_and_android_versions_are_coordinated():
     version = re.search(r'versionName\s*=\s*"([^"]+)"', gradle).group(1)
     code = re.search(r'versionCode\s*=\s*(\d+)', gradle).group(1)
 
-    assert config["version"] == "0.2.29"
-    assert version == "0.2.20"
-    assert code == "35"
+    assert config["version"] == "0.2.30"
+    assert version == "0.2.21"
+    assert code == "36"
 
 
 def test_signed_android_release_has_nonpublishing_preflight_and_sha_gate():

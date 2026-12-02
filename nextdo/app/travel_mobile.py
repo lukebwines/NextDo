@@ -1,6 +1,6 @@
 """Device-scoped travel API. Pairing requires an unlocked web account."""
 from . import travel_timeline
-import hashlib,secrets,re,time,json,io,zipfile
+import hashlib,secrets,re,time,json,io,zipfile,hmac,base64,math
 from datetime import date
 from fastapi import Request,HTTPException
 from fastapi.responses import Response,JSONResponse
@@ -13,7 +13,7 @@ def raw_token(value):
  if not isinstance(value,str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}",value):fail(401,"Credenziale non valida")
  return digest(value)
 
-def register(app,*,db,mutex,conn,allowed,ph,load,read_archive,save,new_manifest,limit,import_bundle,export_bundle,template_catalog,map_tile,data_path):
+def register(app,*,db,mutex,conn,allowed,ph,load,read_archive,save,new_manifest,limit,import_bundle,export_bundle,template_catalog,map_tile,data_path,geocode,calculate_route):
  with db() as c:
   c.executescript("""CREATE TABLE IF NOT EXISTS mobile_pairings(code_hash TEXT PRIMARY KEY,owner TEXT NOT NULL,expires REAL NOT NULL);
   CREATE TABLE IF NOT EXISTS mobile_devices(id TEXT PRIMARY KEY,owner TEXT NOT NULL,label TEXT NOT NULL,token_hash TEXT NOT NULL UNIQUE,expires REAL NOT NULL,created REAL NOT NULL,revoked INTEGER DEFAULT 0);
@@ -200,10 +200,123 @@ def register(app,*,db,mutex,conn,allowed,ph,load,read_archive,save,new_manifest,
    rows[idx][key]=bid
    revision=save(c,owner,m,state,files,rev)
    return {"revision":revision,"manifest":m,"state":state,"templates":template_catalog(c,owner)}
+ # Signed, short-lived geocoding preview; no client-supplied coordinates are trusted.
+ preview_secret=secrets.token_bytes(32)
+ def sign_preview(data):
+  raw=json.dumps(data,ensure_ascii=False,separators=(",",":")).encode()
+  return base64.urlsafe_b64encode(raw).decode()+"."+hmac.new(preview_secret,raw,hashlib.sha256).hexdigest()
+ def read_preview(value):
+  try:
+   if not isinstance(value,str) or len(value)>300000:raise ValueError()
+   raw64,sig=value.split(".");raw=base64.urlsafe_b64decode(raw64)
+   if not hmac.compare_digest(sig,hmac.new(preview_secret,raw,hashlib.sha256).hexdigest()):raise ValueError()
+   data=json.loads(raw)
+   if data["expires"]<time.time():raise ValueError()
+   return data
+  except (ValueError,TypeError,KeyError):fail(400,"Anteprima scaduta o non valida: ripetere la ricerca")
+ def roadmap_day(m,day):
+  d=next((x for x in m.get("days",[]) if x.get("date")==day),None)
+  if d is None:fail(404,"Giornata non trovata")
+  return d
+ def has_coords(loc):
+  a,b=loc.get("lat"),loc.get("lon")
+  return type(a) in (int,float) and type(b) in (int,float) and math.isfinite(a) and math.isfinite(b) and -90<=a<=90 and -180<=b<=180
+ def resolve_entry(m,d,e):
+  point=next((x for x in d.get("route_points",[]) if x.get("id")==e.get("point_id")),None) if e.get("point_id") else None
+  if e.get("point_id") and point is None:return None,None,None
+  if point is not None and not point.get("booking_id") and not point.get("location_id"):return None,point,point
+  bid=point.get("booking_id") if point is not None else e.get("booking_id")
+  b=next((x for x in m.get("bookings",[]) if x.get("id")==bid),None)
+  if b is None or re.search(r"annullat|cancellat|cancelled",str(b.get("status","")),re.I):return None,None,None
+  locations=b.get("locations",[])
+  lid=point.get("location_id") if point is not None else e.get("location_id")
+  loc=next((x for x in locations if x.get("id")==lid),None) if lid else None
+  if loc is None and not lid:
+   if point is not None and len(locations)==1:loc=locations[0]
+   elif not locations:loc={"label":b.get("title","Tappa"),"address":b.get("place",""),"role":"Tappa"}
+  return b,loc,point
+ @app.post("/api/mobile/v1/trips/{tid}/roadmap-prepare")
+ def roadmap_prepare(tid:str,req:Request,b:dict):
+  owner=auth(req)["owner"];rev=b.get("revision");date_value=b.get("date");refs=b.get("destinations",[])
+  if type(rev)!=int or not isinstance(refs,list) or len(refs)>30 or any(not isinstance(x,dict) or set(x)-{"booking_id","location_id"} or not isinstance(x.get("booking_id"),str) or not isinstance(x.get("location_id",""),str) for x in refs):fail(400,"Destinazioni non valide")
+  with db() as c:
+   r=load(c,owner,tid)
+   if r["revision"]!=rev:fail(409,"Il viaggio è stato modificato: ricaricare")
+   m,_,_=read_archive(r["archive"])
+  d=roadmap_day(m,date_value);entries=[];seen=set()
+  for e in [{"point_id":p["id"]} for p in d.get("route_points",[])]+refs:
+   booking,loc,point=resolve_entry(m,d,e)
+   if loc is None:continue
+   key=(booking["id"],loc.get("id","")) if booking else ("",point["id"])
+   if key in seen:continue
+   seen.add(key);entries.append((e,loc,booking))
+  if len(entries)>30:fail(400,"Massimo 30 tappe")
+  rows=[]
+  for e,loc,booking in entries:
+   query=loc.get("address") or loc.get("place") or (booking or {}).get("place") or loc.get("label")
+   if has_coords(loc):results=[{k:loc[k] for k in ("lat","lon","map","source","geocoded_address") if k in loc}]
+   elif query:results=geocode(owner,query)
+   else:results=[]
+   rows.append({"ref":e,"label":loc.get("label","Tappa"),"results":results})
+  payload={"owner":owner,"tid":tid,"date":date_value,"revision":rev,"expires":time.time()+300,"rows":rows}
+  return {"preview":sign_preview(payload),"rows":[{"label":x["label"],"results":x["results"]} for x in rows]}
+ @app.post("/api/mobile/v1/trips/{tid}/roadmap-apply")
+ def roadmap_apply(tid:str,req:Request,b:dict):
+  owner=auth(req)["owner"];data=read_preview(b.get("preview"));choices=b.get("choices")
+  if data["owner"]!=owner or data["tid"]!=tid:fail(403,"Anteprima non autorizzata")
+  rows=data["rows"]
+  if not isinstance(choices,list) or len(choices)!=len(rows):fail(400,"Selezioni non valide")
+  for row,choice in zip(rows,choices):
+   n=len(row["results"])
+   if type(choice)!=int or (n==0 and choice!=-1) or (n>0 and not 0<=choice<n):fail(400,"Selezione non valida")
+  with db() as c:
+   r=load(c,owner,tid);rev=data["revision"]
+   if r["revision"]!=rev:fail(409,"Il viaggio è stato modificato: ricaricare")
+   m,state,files=read_archive(r["archive"]);d=roadmap_day(m,data["date"])
+   points=d.setdefault("route_points",[]);changed=False
+   for row,choice in zip(rows,choices):
+    if choice<0:continue
+    booking,loc,point=resolve_entry(m,d,row["ref"])
+    if loc is None:continue
+    candidate=row["results"][choice]
+    if not has_coords(candidate):fail(400,"Coordinate non valide")
+    if booking is not None and not loc.get("id"):
+     loc["id"]="loc-"+secrets.token_hex(8);booking.setdefault("locations",[]).append(loc);changed=True
+    if not has_coords(loc):
+     loc["lat"]=candidate["lat"];loc["lon"]=candidate["lon"]
+     for k in ("map","source"):
+      if candidate.get(k):loc[k]=candidate[k]
+     if candidate.get("address"):loc["geocoded_address"]=candidate["address"]
+     changed=True
+    if booking is not None:
+     if point is not None and point.get("location_id")!=loc["id"]:
+      point["location_id"]=loc["id"];changed=True
+     elif point is None and not any(p.get("booking_id")==booking["id"] and p.get("location_id")==loc["id"] for p in points):
+      if len(points)>=30:fail(400,"Massimo 30 tappe")
+      points.append({**loc,"id":"loc-"+secrets.token_hex(8),"booking_id":booking["id"],"location_id":loc["id"],"reached":False});changed=True
+   revision=save(c,owner,m,state,files,rev) if changed else rev
+   return {"revision":revision,"manifest":m,"state":state,"templates":template_catalog(c,owner)}
+ @app.post("/api/mobile/v1/trips/{tid}/roadmap-route")
+ def roadmap_route(tid:str,req:Request,b:dict):
+  owner=auth(req)["owner"]
+  with db() as c:
+   r=load(c,owner,tid)
+   if type(b.get("revision"))!=int or r["revision"]!=b["revision"]:fail(409,"Il viaggio è stato modificato: ricaricare")
+   m,_,_=read_archive(r["archive"])
+  d=roadmap_day(m,b.get("date"))
+  from .personal_trips import resolve_route_point
+  points=[resolve_route_point(m,p) for p in d.get("route_points",[])]
+  if not 2<=len(points)<=15 or any(p is None or not has_coords(p) for p in points):fail(400,"Occorrono da 2 a 15 tappe con coordinate confermate")
+  for i,p in enumerate(points):
+   for q in points[i+1:]:
+    a=math.radians(q["lat"]-p["lat"]);b_lon=math.radians(q["lon"]-p["lon"])
+    h=math.sin(a/2)**2+math.cos(math.radians(p["lat"]))*math.cos(math.radians(q["lat"]))*math.sin(b_lon/2)**2
+    if 2*6371000*math.asin(math.sqrt(min(1,max(0,h))))>250000:fail(400,"Le tappe appartengono ad aree geografiche distanti")
+  return calculate_route(owner,points,d.get("route_mode","drive"))
  @app.post("/api/mobile/v1/trips/{tid}/roadmap-edit")
  def roadmap_edit(tid:str,req:Request,b:dict):
   rev=b.get("revision");action=b.get("action")
-  if type(rev)!=int or action not in ("add","move","remove"):fail(400,"Modifica Roadmap non valida")
+  if type(rev)!=int or action not in ("add","move","remove","add_manual","edit_manual","mode","edit_location","add_location"):fail(400,"Modifica Roadmap non valida")
   with db() as c:
    owner=auth(req)["owner"];r=load(c,owner,tid)
    if r["revision"]!=rev:fail(409,"Il viaggio è stato modificato: ricaricare")
@@ -211,10 +324,41 @@ def register(app,*,db,mutex,conn,allowed,ph,load,read_archive,save,new_manifest,
    day=next((d for d in m.get("days",[]) if d["date"]==b.get("date")),None)
    if day is None:fail(404,"Giornata non trovata")
    points=day.setdefault("route_points",[])
-   if action=="add":
+   if action=="mode":
+    if b.get("mode") not in ("drive","walk","bicycle"):fail(400,"Modalità non valida")
+    day["route_mode"]=b["mode"]
+   elif action in ("edit_location","add_location"):
+    booking=next((x for x in m.get("bookings",[]) if x.get("id")==b.get("booking_id")),None)
+    if booking is None:fail(404,"Prenotazione non trovata")
+    fields=b.get("fields")
+    if not isinstance(fields,dict) or set(fields)-{"label","address","role","code","time","notes"} or not isinstance(fields.get("label"),str) or not fields["label"].strip() or any(not isinstance(v,str) or len(v)>500 for v in fields.values()):fail(400,"Campi luogo non validi")
+    if type(b.get("reset_geo",False))!=bool:fail(400,"Opzione coordinate non valida")
+    locations=booking.setdefault("locations",[])
+    if action=="add_location":
+     if len(locations)>=30:fail(400,"Massimo 30 luoghi per prenotazione")
+     locations.append({"id":"loc-"+secrets.token_hex(8),**{k:v.strip() for k,v in fields.items()}})
+    else:
+     loc=next((x for x in locations if x.get("id")==b.get("location_id")),None)
+     if loc is None:fail(404,"Luogo non trovato")
+     if b.get("reset_geo") or ("address" in fields and loc.get("address","")!=fields["address"].strip()):
+      for k in ("lat","lon","map","source","geocoded_address"):loc.pop(k,None)
+     loc.update({k:v.strip() for k,v in fields.items()})
+   elif action in ("add_manual","edit_manual"):
+    label=b.get("label");address=b.get("address","")
+    if not isinstance(label,str) or not label.strip() or len(label)>500 or not isinstance(address,str) or len(address)>500:fail(400,"Nome o indirizzo non valido")
+    if action=="add_manual":
+     if len(points)>=30:fail(400,"Massimo 30 tappe")
+     points.append({"id":"loc-"+secrets.token_hex(8),"role":"Tappa","label":label.strip(),"address":address.strip(),"reached":False})
+    else:
+     point=next((x for x in points if x.get("id")==b.get("id")),None)
+     if point is None or point.get("booking_id") or point.get("location_id"):fail(400,"Tappa libera non disponibile")
+     if point.get("address","")!=address.strip():
+      for k in ("lat","lon","map","source","geocoded_address"):point.pop(k,None)
+     point.update(label=label.strip(),address=address.strip())
+   elif action=="add":
     booking=next((x for x in m.get("bookings",[]) if x.get("id")==b.get("booking_id")),None)
     loc=next((x for x in booking.get("locations",[]) if x.get("id")==b.get("location_id")),None) if booking else None
-    if loc is None:fail(404,"Luogo non trovato")
+    if loc is None or re.search(r"annullat|cancellat|cancelled",str(booking.get("status","")),re.I):fail(404,"Luogo non trovato")
     if any(p.get("booking_id")==booking["id"] and p.get("location_id")==loc["id"] for p in points):fail(409,"Luogo già presente nella sequenza")
     if len(points)>=30:fail(400,"Massimo 30 tappe")
     points.append({**loc,"id":"loc-"+secrets.token_hex(8),"booking_id":booking["id"],"location_id":loc["id"],"reached":False})
