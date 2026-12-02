@@ -1210,7 +1210,7 @@ class MainActivity : ComponentActivity() {
                             "Diario" -> Icons.Default.Place
                             else -> Icons.Default.Book
                         }
-                        NavigationBarItem(selected=section==label,onClick={section=label},enabled=!busy,icon={Icon(image,label)},label={Text(label,fontSize=11.sp)},
+                        NavigationBarItem(selected=section==label,onClick={section=label},enabled=!busy,icon={Icon(image,label)},label={Text(if(label=="Oggi")"Roadmap" else label,fontSize=11.sp)},
                             colors=NavigationBarItemDefaults.colors(indicatorColor=Teal.copy(alpha=.20f),selectedIconColor=Teal,selectedTextColor=Teal,unselectedIconColor=Muted,unselectedTextColor=Muted))
                     }
                 } else if(!locked && pdf==null) NextDoNavigation(area,!busy){openArea(it)}
@@ -1633,7 +1633,7 @@ class MainActivity : ComponentActivity() {
         if(eleganceStyle) {
             EleganceCountdown(t)
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-                Metric(t.days.size.toString(),"Itinerario",Modifier.weight(1f)){section="Oggi"}
+                Metric(t.days.size.toString(),"Roadmap",Modifier.weight(1f)){section="Oggi"}
                 Metric(t.bookings.size.toString(),"Prenotazioni",Modifier.weight(1f)){section="Prenota"}
             }
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
@@ -1682,7 +1682,7 @@ class MainActivity : ComponentActivity() {
         if(!eleganceStyle)TravelWeatherCard(t,connection?.str("url"),session,offline){launchExternal("https://open-meteo.com/")}
         val next=t.days.firstOrNull{it.str("date")==selectedDay}
         TravelCard("La prossima tappa",next?.let { listOf(ItalianDateTime.date(it.str("date")),it.str("place"),it.str("headline")).filter{v->v.isNotBlank()}.joinToString(" · ") } ?: "Programma da definire") {
-            Action("Vai all’itinerario") { section="Oggi" }
+            Action("Apri Roadmap") { section="Oggi" }
         }
         if(!offline) TravelCard("Porta il viaggio con te","Scarica itinerari, guide, foto e PDF in un unico archivio cifrato. Una sola copia offline alla volta.") {
             var replace by remember { mutableStateOf(false) }
@@ -1708,8 +1708,50 @@ class MainActivity : ComponentActivity() {
             Text(value,color=Teal,fontSize=25.sp,fontWeight=FontWeight.ExtraBold);Text(label,color=Muted,fontSize=11.sp)
         }
     }
+    private fun roadmapLocation(t:TripPackage,p:JSONObject):JSONObject? {
+        if(p.str("booking_id").isBlank()&&p.str("location_id").isBlank())return p
+        val b=t.bookings.firstOrNull{it.str("id")==p.str("booking_id")}?:return null
+        return b.arr("locations").firstOrNull{it.str("id")==p.str("location_id")}
+    }
+    private fun roadmapProgress(t:TripPackage,day:String,p:JSONObject){
+        if(!canEdit()||busy)return
+        val cfg=connection?:return
+        val token=session
+        task({
+            val body=JSONObject().put("revision",t.revision).put("date",day).put("id",p.str("id")).put("reached",!p.optBoolean("reached"))
+            val r=TravelApi(cfg.str("url")).obj("/trips/"+segment(t.id)+"/roadmap-progress",token,body)
+            TripPackage(r.getJSONObject("manifest"),r.getJSONObject("state"),emptyMap(),r.getInt("revision"),templates=bookingCatalog(r.optJSONArray("templates")))
+        }){updated->current=updated}
+    }
+    @Composable private fun RoadmapStops(t:TripPackage,d:JSONObject){
+        val points=d.arr("route_points")
+        val next=points.firstOrNull{!it.optBoolean("reached")&&roadmapLocation(t,it)!=null}
+        val destination=next?.let{roadmapLocation(t,it)}
+        TravelCard("Prossima destinazione",destination?.str("label")?:if(points.isEmpty())"Organizza le tappe della giornata dal Web." else "Nessuna tappa disponibile da raggiungere."){
+            if(destination!=null){
+                Text(destination.str("address"),color=Muted)
+                MapActions(destination)
+            }
+        }
+        for((i,p) in points.withIndex()){
+            val loc=roadmapLocation(t,p)
+            TravelCard("${i+1}. "+(loc?.str("label")?:p.str("label")),when{p.optBoolean("reached")->"Raggiunta";p===next->"Prossima tappa";else->"Da raggiungere"}){
+                if(loc!=null)Location(loc) else Text("Luogo collegato non disponibile. Aggiorna la Roadmap dal Web.",color=Sand)
+                if(canEdit())Action(if(p.optBoolean("reached"))"Segna da raggiungere" else "Segna raggiunta",!busy){roadmapProgress(t,d.str("date"),p)}
+            }
+        }
+        var expanded by remember(t.id,d.str("date")){mutableStateOf(false)}
+        TravelCard("Tutti i luoghi del viaggio"){
+            TextButton(onClick={expanded=!expanded}){Text(if(expanded)"Nascondi luoghi" else "Mostra luoghi")}
+            if(expanded)for(booking in t.bookings){
+                Text(booking.str("title"),fontWeight=FontWeight.Bold)
+                val locations=booking.arr("locations")
+                if(locations.isNotEmpty())locations.forEach{Location(it)} else MapActions(booking)
+            }
+        }
+    }
     @Composable private fun DayScreen(t: TripPackage) {
-        Text("Il tuo itinerario",fontSize=26.sp,fontWeight=FontWeight.ExtraBold)
+        Text("Roadmap",fontSize=26.sp,fontWeight=FontWeight.ExtraBold)
         Row(Modifier.fillMaxWidth().heightIn(min=48.dp),verticalAlignment=Alignment.CenterVertically) {
             val i=t.days.indexOfFirst{it.str("date")==selectedDay}
             IconButton(onClick={if(i>0)selectedDay=t.days[i-1].str("date")},enabled=i>0){Icon(Icons.Default.ArrowBack,"Giorno precedente")}
@@ -1724,8 +1766,9 @@ class MainActivity : ComponentActivity() {
         TravelCard(d.str("headline").ifBlank{d.str("place").ifBlank{"Giornata"}},d.str("description")) {
             Photo(t.manifest.optJSONObject("travel_photos")?.optJSONObject("day:"+selectedDay))
             if(d.str("place").isNotBlank())Pill(d.str("place"))
-            d.arr("route_points").forEach { point -> Location(point) }
         }
+        RoadmapStops(t,d)
+        Text("Programma della giornata",fontSize=20.sp,fontWeight=FontWeight.Bold)
         for((eventIndex,e) in d.arr("events").withIndex()) {
             val booking=t.bookings.firstOrNull{it.str("id")==e.str("bid")}
             val guide=t.guides.firstOrNull{it.str("id")==e.str("gid")}
@@ -1739,8 +1782,18 @@ class MainActivity : ComponentActivity() {
                     TravelCard(e.str("title"),e.str("details")) {
                         if(canEdit()) TextButton(onClick={edit("event",e,JSONObject().put("date",selectedDay).put("index",eventIndex))},enabled=!busy){Text("Modifica evento")}
                         if(e.optBoolean("warning")) Pill("ATTENZIONE",Sand)
-                        if(booking!=null) BookingActions(booking)
-                        if(guide!=null && guide.str("doc").isNotBlank()) Action("PDF guida"){viewPdf(guide.str("doc"))}
+                        if(booking!=null){
+                            if(booking.arr("locations").isNotEmpty())booking.arr("locations").forEach{Location(it)} else MapActions(booking)
+                        }
+                        val documents=booking?.let{bookingDocuments(it)}?:emptyList()
+                        if(documents.isNotEmpty()||(guide!=null&&guide.str("doc").isNotBlank())){
+                            var expanded by remember(t.id,selectedDay,eventIndex){mutableStateOf(false)}
+                            TextButton(onClick={expanded=!expanded}){Text(if(expanded)"Nascondi documenti" else "Documenti e guide")}
+                            if(expanded){
+                                documents.forEach{(name,label)->Action(label){viewPdf(name)}}
+                                if(guide!=null&&guide.str("doc").isNotBlank())Action("PDF guida"){viewPdf(guide.str("doc"))}
+                            }
+                        }
                     }
                 }
             }
