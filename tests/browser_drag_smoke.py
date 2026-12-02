@@ -482,6 +482,10 @@ def main():
      weather_page.locator('.roadmap-selected-detail').get_by_text('Da raggiungere',exact=True).wait_for()
      persisted=check(client.get(trip_url))
      assert persisted['manifest']['days'][0]['route_points'][0]['reached'] is False
+     weather_page.locator('.roadmap-tools > summary').click()
+     route_tools=weather_page.locator('.roadmap-tools')
+     assert route_tools.get_by_role('button',name='Calcola distanza e tempi',exact=True).is_disabled()
+     assert 'aree geografiche distanti' in route_tools.inner_text()
      for width in (390,360):
       weather_page.set_viewport_size({'width':width,'height':844})
       assert weather_page.locator('.roadmap-next').is_visible()
