@@ -820,10 +820,434 @@ const NextDoPersonal=(()=>{
   const linked=new Set((m.expenses||[]).map(e=>e.booking_id).filter(Boolean));
   return (m.bookings||[]).filter(b=>b.price&&!linked.has(b.id)&&!/annullat|cancellat|cancelled/i.test(String(b.status||'')));
  }
+ function bookingPrice(value){
+  const text=String(value||'').trim();
+  const match=text.match(/^(?:(US\$|USD|EUR|€|GBP|CHF|CAD|AUD)\s*(\d{1,8}(?:[.,]\d{1,2})?)|(\d{1,8}(?:[.,]\d{1,2})?)\s*(US\$|USD|EUR|€|GBP|CHF|CAD|AUD))(?:\s*(?:[-–·]\s*)?(?:pagat[oaie]|da pagare|da sostenere))?$/i);
+  if(!match)return null;
+  const raw=(match[1]||match[4]).toUpperCase(),currency=raw==='US
+ function roadmapLocations(d){
+  const points=d.route_points||[],pending=points.find(p=>!p.reached&&resolveRoadPoint(p));
+  const next=pending&&resolveRoadPoint(pending);
+  const top=card('Prossima destinazione',next?node('h2','',next.label):paragraph(points.length?'Nessuna tappa disponibile da raggiungere.':'Organizza le tappe della giornata per avere la navigazione pronta.'),next?paragraph(next.address||next.role||''):null,next?paragraph(located(next)?'GPS pronto · '+next.lat+', '+next.lon:'Coordinate da verificare'):null,next?locationNav(next):null,btn('Organizza tappe',()=>routeEditor(d),'small'));
+  top.classList.add('roadmap-next');
+  const strip=el('div',{class:'roadmap-strip','aria-label':'Sequenza delle tappe'});
+  for(const [i,p] of points.entries()){
+   const loc=resolveRoadPoint(p);
+   const item=btn((i+1)+'. '+(loc?.label||p.label),()=>document.getElementById('roadmap-stop-'+i)?.scrollIntoView({block:'center'}),p===pending?'primary':'small');
+   strip.append(item);
+  }
+  const stops=el('div',{class:'roadmap-stops'});
+  for(const [i,p] of points.entries()){
+   const loc=resolveRoadPoint(p);
+   const row=card((i+1)+'. '+(loc?.label||p.label),paragraph(p.reached?'Raggiunta':p===pending?'Prossima tappa':'Da raggiungere'),loc?locationLine(loc):paragraph('Luogo collegato non disponibile. Organizza il percorso per sostituirlo.'),btn(p.reached?'Segna da raggiungere':'Segna raggiunta',async()=>{if(busy)return;busy=true;try{await save(t=>{const target=t.manifest.days.find(x=>x.date===d.date).route_points.find(x=>x.id===p.id);target.reached=!p.reached})}catch(e){report(e)}finally{busy=false}},'small'));
+   row.id='roadmap-stop-'+i;stops.append(row);
+  }
+  return el('section',{class:'roadmap-plan'},[top,strip,stops]);
+ }
+ function roadmapMap(d){
+  const stops=(d.route_points||[]).map((p,i)=>({p:resolveRoadPoint(p),i})).filter(x=>located(x.p));
+  const box=el('details',{class:'card travel-card roadmap-map'});box.append(el('summary',{text:'Mappa della giornata'}));
+  if(!stops.length){box.append(paragraph('Aggiungi tappe con coordinate confermate per visualizzare la mappa.'));return box}
+  const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');
+  svg.setAttribute('viewBox','0 0 768 768');svg.setAttribute('role','img');svg.setAttribute('aria-label','Posizioni delle tappe della giornata');
+  const merc=p=>{const lat=Math.max(-85.05112878,Math.min(85.05112878,p.lat))*Math.PI/180;return [(p.lon+180)/360,(1-Math.asinh(Math.tan(lat))/Math.PI)/2]};
+  const anchor=merc(stops[0].p)[0],xy=p=>{const [x,y]=merc(p);return [anchor+((x-anchor+1.5)%1)-.5,y]};
+  const xs=stops.map(x=>xy(x.p)[0]),ys=stops.map(x=>xy(x.p)[1]);
+  const minX=Math.min(...xs),maxX=Math.max(...xs),minY=Math.min(...ys),maxY=Math.max(...ys);
+  const z=Math.max(0,Math.min(18,Math.floor(Math.log2(1/Math.max(1e-9,maxX-minX,maxY-minY))))),n=2**z,cx=Math.floor((minX+maxX)/2*n),cy=Math.max(0,Math.min(n-1,Math.floor((minY+maxY)/2*n)));
+  const project=p=>{const [x,y]=xy(p);return [(x*n-cx+1)*256,(y*n-cy+1)*256]};
+  const make=(tag,attrs)=>{const a=document.createElementNS(ns,tag);Object.entries(attrs).forEach(([k,v])=>a.setAttribute(k,v));svg.append(a);return a};
+  const bg=make('image',{x:0,y:0,width:768,height:768});
+  for(const {p,i} of stops){const [x,y]=project(p);make('circle',{cx:x,cy:y,r:12,fill:'#147ab8',stroke:'white','stroke-width':2});const t=make('text',{x,y:y+4,'text-anchor':'middle','font-size':11,fill:'#fff'});t.textContent=String(i+1)}
+  let x=0,y=0,w=768,h=768;const draw=()=>svg.setAttribute('viewBox',[x,y,w,h].join(' '));
+  const zoom=f=>{if(w*f<40||w*f>2400)return;x+=w*(1-f)/2;y+=h*(1-f)/2;w*=f;h*=f;draw()};
+  const status=paragraph('Posizioni salvate; cartografia non caricata.');
+  const loadMap=btn('Carica cartografia Geoapify',()=>{if(!confirm('Caricare la mappa dell’area? Geoapify riceverà gli indici delle tessere.'))return;loadMap.disabled=true;bg.addEventListener('load',()=>{status.textContent='Geoapify · © OpenMapTiles · © OpenStreetMap contributors';loadMap.disabled=false},{once:true});bg.addEventListener('error',()=>{status.textContent='Cartografia non disponibile. Verifica la chiave Geoapify.';loadMap.disabled=false},{once:true});bg.setAttribute('href','api/personal/trips/'+encodeURIComponent(trip.manifest.trip.id)+'/timeline/map/'+z+'/'+((cx%n+n)%n)+'/'+cy)},'small');
+  box.append(toolbar(loadMap,btn('+ Zoom',()=>zoom(.7),'small'),btn('− Zoom',()=>zoom(1/.7),'small'),btn('Centra',()=>{x=0;y=0;w=768;h=768;draw()},'small')),svg,status,paragraph('Indicatori numerati: posizioni reali salvate, non un tracciato stradale.'),...stops.map(({p,i})=>toolbar(btn((i+1)+'. '+p.label,()=>{const [px,py]=project(p);x=px-150;y=py-150;w=300;h=300;draw()},'small'),locationNav(p))));
+  return box;
+ }
+ function roadmapDirectory(){
+  const details=el('details',{class:'card travel-card roadmap-directory'});
+  details.append(el('summary',{text:'Tutti i luoghi del viaggio · gestione GPS'}));
+  for(const [i,b] of trip.manifest.bookings.entries())details.append(card(b.title,paragraph(b.place||'Luogo originale non definito'),...(b.locations||[]).map(locationLine),toolbar(!(b.locations||[]).length?navLink(b):null,btn('Gestisci luoghi',()=>geoEditor(b,i),'small'))));
+  return details;
+ }
+ const locationLine=p=>el('div',{class:'travel-mini'},[el('div',{},[node('strong','',p.role?p.role+' · '+p.label:p.label),paragraph([p.code,p.address,p.time,located(p)?p.lat+', '+p.lon:'Coordinate da verificare'].filter(Boolean).join(' · '))]),locationNav(p)]);
+ function placeEditor(initial,roles,onSave){
+  const {box,back}=modal('Luogo e coordinate');back.setAttribute('data-personal-modal','');
+  const loc={...initial,id:initial.id||'loc-'+uid()};
+  const role=input('role','Es. Partenza, Scalo, Arrivo',loc.role||''),label=input('label','Nome della tappa',loc.label||''),code=input('code','Codice aeroporto/stazione (facoltativo)',loc.code||''),when=input('time','Data / ora (facoltativa)',loc.time||''),query=input('query','Nome, indirizzo, città e paese',loc.address||loc.label||''),notes=el('textarea',{class:'field',rows:'3',value:loc.notes||''});
+  const results=el('div'),chosen=el('div');let candidate=located(loc)?{address:loc.address,lat:loc.lat,lon:loc.lon,map:loc.map,source:loc.source}:null;
+  const draw=()=>chosen.replaceChildren(paragraph(candidate?'Coordinate selezionate: '+candidate.lat+', '+candidate.lon:'Coordinate non ancora confermate'));
+  draw();
+  query.addEventListener('input',()=>{candidate=null;draw()});
+  const find=btn('Cerca con Geoapify',async()=>{if(find.disabled)return;find.disabled=true;results.replaceChildren(paragraph('Ricerca…'));try{const list=await api(path+'/geocode',{method:'POST',body:JSON.stringify({query:query.value,key:geoKey})});if(!back.isConnected)return;results.replaceChildren();for(const r of list)results.append(card(r.address,paragraph(r.lat+', '+r.lon+' · '+r.source),safeLink(r.map,'Verifica'),btn('Seleziona',()=>{candidate=r;query.value=r.address;if(!label.value.trim())label.value=r.address;draw();results.replaceChildren()},'primary')));if(!list.length)results.append(paragraph('Nessun risultato. Specifica il nome completo, città e paese.'))}catch(e){results.replaceChildren(paragraph(e.message))}finally{find.disabled=false}},'primary');
+  const commit=btn('Salva luogo',async()=>{if(commit.disabled)return;if(!label.value.trim())return msg('Inserire il nome del luogo',true);commit.disabled=true;try{const next={id:loc.id,role:role.value,label:label.value.trim(),code:code.value,time:when.value,address:query.value.trim(),notes:notes.value};if(candidate)Object.assign(next,{lat:candidate.lat,lon:candidate.lon,map:candidate.map,source:candidate.source});await onSave(next);back.remove()}catch(e){report(e);commit.disabled=false}},'primary');
+  box.append(paragraph('Ruoli suggeriti: '+roles.join(' · ')+'. Ogni luogo ha coordinate indipendenti. Il testo originale della prenotazione non viene modificato.'),field('Ruolo',role),field('Nome',label),field('Codice',code),field('Data / ora',when),field('Indirizzo da cercare',query),toolbar(find,btn('Servizi Viaggi',servicesEditor,'small')),results,chosen,field('Note',notes),toolbar(commit,btn('Annulla',()=>back.remove(),'small')));
+ }
+ function geoEditor(b,index){
+  const {box,back}=modal('Luoghi della prenotazione');back.setAttribute('data-personal-modal','');
+  const roles=bookingTemplate(b).roles.length?bookingTemplate(b).roles:['Tappa'],draft=clone(b.locations||[]);
+  const list=el('div');const repaint=()=>{list.replaceChildren();for(const [i,p] of draft.entries())list.append(card(p.role+' · '+p.label,locationLine(p),toolbar(btn('Modifica',()=>placeEditor(p,roles,async v=>{draft[i]=v;repaint()}),'small'),btn('↑',()=>{if(i>0){[draft[i-1],draft[i]]=[draft[i],draft[i-1]];repaint()}},'small'),btn('↓',()=>{if(i<draft.length-1){[draft[i+1],draft[i]]=[draft[i],draft[i+1]];repaint()}},'small'),btn('Rimuovi',()=>{draft.splice(i,1);repaint()},'small'))));};
+  box.append(paragraph('Dati precedenti conservati: '+(b.place||'nessun luogo originale')),paragraph('Aggiungi partenza, scali, arrivo, ritiro e riconsegna o qualsiasi altro luogo. Salva l’elenco solo dopo averlo controllato.'),list,toolbar(...roles.map(r=>btn('+ '+r,()=>placeEditor({role:r},roles,async v=>{draft.push(v);repaint()}),'small')),btn('+ Luogo libero',()=>placeEditor({},roles,async v=>{draft.push(v);repaint()}),'small')));
+  if(b.place&&(!draft.length))box.append(btn('Riprendi luogo originale',()=>placeEditor({role:roles[0],label:b.place,address:b.place,...(typeof b.latitude==='number'&&typeof b.longitude==='number'?{lat:b.latitude,lon:b.longitude,map:b.map,source:b.geo_source}:{})},roles,async v=>{draft.push(v);repaint()}),'small'));
+  const commit=btn('Salva tutti i luoghi',async()=>{if(commit.disabled)return;commit.disabled=true;try{await save(t=>{t.manifest.bookings[index].locations=draft});back.remove()}catch(e){report(e);commit.disabled=false}},'primary');box.append(commit);repaint();
+ }
+ function routeEditor(d){
+  const {box,back}=modal('Percorso · '+dayFmt(d.date));back.setAttribute('data-personal-modal','');
+  const points=clone(d.route_points||[]),mode=select('mode',[['drive','Auto'],['walk','A piedi'],['bicycle','Bicicletta']],d.route_mode||'drive');
+  const results=el('div'),list=el('div');
+  const candidates=trip.manifest.bookings.flatMap(b=>(b.locations||[]).map(l=>({b,l})));
+  const pick=select('location',[['','Seleziona un luogo già salvato'],...candidates.map(({b,l},i)=>[String(i),b.title+' · '+l.label])],'');
+  const refresh=()=>{list.replaceChildren();for(const [i,p] of points.entries())list.append(card((i+1)+'. '+(resolveRoadPoint(p)?.label||p.label),resolveRoadPoint(p)?locationLine(resolveRoadPoint(p)):paragraph('Luogo collegato non disponibile'),toolbar(btn('Modifica',()=>{if(p.booking_id){const index=trip.manifest.bookings.findIndex(b=>b.id===p.booking_id);if(index>=0){msg('Modifica il luogo da Tutti i luoghi del viaggio.');return}}placeEditor(p,['Tappa'],async v=>{points[i]={...v,reached:p.reached||false};nextDoDirtyModals.add(back);refresh()})},'small'),btn('↑',()=>{if(i>0){[points[i-1],points[i]]=[points[i],points[i-1]];nextDoDirtyModals.add(back);refresh()}},'small'),btn('↓',()=>{if(i<points.length-1){[points[i+1],points[i]]=[points[i],points[i+1]];nextDoDirtyModals.add(back);refresh()}},'small'),btn('Rimuovi',()=>{points.splice(i,1);nextDoDirtyModals.add(back);refresh()},'small'))));};
+  box.append(paragraph('Organizza le tappe nell’ordine che preferisci. I luoghi collegati seguono gli aggiornamenti della prenotazione; le tappe libere restano indipendenti. Calcola i tempi solo per tragitti terrestri compatibili.'),field('Modalità',mode),list,toolbar(pick,btn('Aggiungi luogo',()=>{if(pick.value==='')return;const {b,l}=candidates[Number(pick.value)];points.push({...clone(l),id:'loc-'+uid(),booking_id:b.id,location_id:l.id});nextDoDirtyModals.add(back);refresh()},'small')),btn('+ Nuova tappa',()=>placeEditor({role:'Tappa'},['Tappa'],async v=>{points.push(v);nextDoDirtyModals.add(back);refresh()}),'small'),btn('Salva percorso',async()=>{if(busy)return;busy=true;const restore=freezeTripEditor(box,back);try{await save(t=>{const day=t.manifest.days.find(x=>x.date===d.date);day.route_points=points;day.route_mode=mode.value});back.remove()}catch(e){report(e)}finally{busy=false;restore()}},'primary'));refresh();
+ }
+ function routeCard(d){
+  const points=(d.route_points||[]).map(resolveRoadPoint),out=el('div'),mode=d.route_mode||'drive',names={drive:'Auto',walk:'A piedi',bicycle:'Bicicletta'};
+  const labelTime=s=>Math.round(s/60)+' min',labelDist=m=>(m/1000).toLocaleString('it-IT',{maximumFractionDigits:1})+' km';
+  const calculate=btn('Calcola distanza e tempi',async()=>{if(calculate.disabled)return;calculate.disabled=true;out.replaceChildren(paragraph('Calcolo percorso…'));try{const r=await api(tripURL()+'/route',{method:'POST',body:JSON.stringify({date:d.date})});if(!out.isConnected)return;out.replaceChildren(node('h2','',labelDist(r.distance_m)+' · '+labelTime(r.duration_s)),paragraph('Stima '+names[mode]+' · '+r.source+' · non comprende soste o traffico in tempo reale.'),...r.legs.map((l,i)=>paragraph(points[i].label+' → '+points[i+1].label+': '+labelDist(l.distance_m)+' · '+labelTime(l.duration_s))))}catch(e){out.replaceChildren(paragraph(e.message))}finally{calculate.disabled=false}},'primary');
+  calculate.disabled=points.length<2||points.length>15||points.some(p=>!located(p));
+  return card('Percorso terrestre',paragraph(names[mode]+' · '+points.length+' tappe · Calcolare solo per spostamenti terrestri compatibili.'),toolbar(btn('Organizza percorso',()=>routeEditor(d),'small'),calculate),paragraph(calculate.disabled?'Per il calcolo occorrono da 2 a 15 tappe con coordinate confermate.':''),out);
+ }
+ function aiEditor(){
+  const {box,back}=modal('Acquisisci prenotazione con AI');back.setAttribute('data-personal-modal','');
+  const docs=allDocs(trip.manifest),pick=select('doc',[['','Nessun PDF / testo incollato'],...[...docs].map(([name,title])=>[name,title])]);const text=el('textarea',{class:'field',rows:'9',placeholder:'Incolla il testo della conferma o ricevuta…'});const target=tripURL(),token=generation;
+  box.append(paragraph('Carica prima un PDF in Documenti oppure incolla una conferma. L’estrazione PDF è locale. Prima dell’invio a GroqCloud elimina dati non necessari, numeri di carte, passaporti e credenziali.'),field('Documento',pick),btn('Estrai testo dal PDF',async()=>{if(!pick.value)return;try{const r=await api(target+'/documents/'+encodeURIComponent(pick.value)+'/text');text.value=r.text}catch(e){report(e)}},'small'),field('Testo da inviare all’AI (modificabile)',text),btn('Analizza con GroqCloud',async()=>{if(!text.value.trim()||!confirm('Inviare a GroqCloud il testo visibile? Nessun dato sarà salvato automaticamente.'))return;try{const source=pick.value;const b=await api(path+'/analyze-booking',{method:'POST',body:JSON.stringify({text:text.value})});if(token!==generation)return;back.remove();bookingEdit({...b,doc:source,status:b.status||'Da verificare'},-1);msg('Controlla e conferma tutti i campi proposti')}catch(e){report(e)}},'primary'));
+ }
+ function budgetEditor(){
+  editor('Budget del viaggio',fieldlist(trip.manifest.budget||{currency:'EUR'},[['amount','Budget complessivo'],['currency','Valuta ISO (EUR, USD…)']]),v=>save(t=>{t.manifest.budget={amount:v.amount.trim().replace(',','.'),currency:v.currency.trim().toUpperCase()}}))
+ }
+ function expenseEditor(e={},index=-1){
+  const m=trip.manifest,docChoices=[['','Nessun PDF'],...[...allDocs(m)].map(([k,v])=>[k,v])],bookingChoices=[['','Nessuna prenotazione'],...m.bookings.map(b=>[b.id,b.title])];
+  const initial={currency:m.budget?.currency||'EUR',status:'Da verificare',...e};initial.status=initial.status||'Da verificare';
+  editor('Ricevuta / spesa',fieldlist(initial,[['title','Descrizione'],['date','Data','date'],['amount','Importo originale'],['currency','Valuta ISO (EUR, USD…)'],['status','Stato',[['Da verificare','Da verificare'],['Pagata','Pagata'],['Da sostenere','Da sostenere']]],['category','Categoria'],['base_amount','Controvalore manuale (facoltativo)'],['base_currency','Valuta del controvalore (es. EUR)'],['booking_id','Prenotazione',bookingChoices],['doc','Ricevuta in archivio',docChoices],['notes','Note','textarea']]),v=>save(t=>{for(const k of ['currency','base_currency'])v[k]=v[k].trim().toUpperCase();for(const k of ['amount','base_amount'])v[k]=v[k].trim().replace(',','.');const arr=t.manifest.expenses||(t.manifest.expenses=[]);if(index<0)arr.push(v);else {const previous=arr[index];arr[index]={...previous,...v};if(['amount','currency','base_amount','base_currency'].some(k=>String(previous[k]??'')!==String(v[k]??''))){delete arr[index].fx_date;delete arr[index].fx_source}}}))
+ }
+ async function deleteExpense(index){
+  if(!confirm('Eliminare questa spesa? La ricevuta resta nell’archivio documenti.'))return;
+  try{await api(tripURL()+'/expenses/delete',{method:'POST',body:JSON.stringify({revision:trip.revision,index})});await reloadView()}catch(e){report(e)}
+ }
+ async function convertExpenses(){
+  const m=trip.manifest,b=m.budget;if(!b)return;
+  const token=generation,id=m.trip.id,revision=trip.revision;
+  try{
+   const quote=await api(path+'/exchange-rates');
+   if(token!==generation||trip?.manifest.trip.id!==id||trip.revision!==revision)return;
+   const pending=(m.expenses||[]).filter(e=>e.currency!==b.currency&&(e.base_amount===undefined||e.base_amount==='')&&quote.rates[e.currency]&&quote.rates[b.currency]);
+   if(!pending.length)return msg('Nessuna spesa convertibile senza controvalore.');
+   if(!confirm('Applicare il cambio indicativo BCE del '+dayFmt(quote.date)+' a '+pending.length+' spese senza controvalore? Non include commissioni bancarie.'))return;
+   const result=await api(tripURL()+'/expenses/convert',{method:'POST',body:JSON.stringify({revision})});
+   if(token===generation&&trip?.manifest.trip.id===id){await reloadView();msg(result.converted+' spese convertite · BCE '+dayFmt(result.date))}
+  }catch(e){report(e)}
+ }
+ function budgetCards(m){
+  const expenses=m.expenses||[],b=m.budget,totals=new Map(),paid=new Map(),planned=new Map(),uncertain=new Map();
+  const cents=v=>Math.round(Number(v)*100),fmt=(c,v)=>c+' '+(v/100).toFixed(2),add=(map,k,v)=>map.set(k,(map.get(k)||0)+v);
+  let committed=0,missing=0;const categories=new Map();
+  for(const e of expenses){
+   const value=cents(e.amount),status=e.status||'Da verificare';
+   add(totals,e.currency,value);add(status==='Pagata'?paid:status==='Da sostenere'?planned:uncertain,e.currency,value);
+   if(b){let converted=null;if(e.currency===b.currency)converted=value;else if(e.base_currency===b.currency&&e.base_amount!==undefined&&e.base_amount!=='')converted=cents(e.base_amount);if(converted===null)missing++;else{committed+=converted;add(categories,e.category||'Altro',converted)}}
+  }
+  const lines=map=>[...map].map(([k,v])=>fmt(k,v)).join(' · ')||'—';
+  return [card('Budget complessivo',paragraph(b?fmt(b.currency,cents(b.amount)):'Budget non impostato'),...(b?[paragraph('Spese e impegni conteggiati: '+fmt(b.currency,committed)),paragraph('Residuo'+(missing?' parziale':'')+': '+fmt(b.currency,cents(b.amount)-committed)),...(committed>cents(b.amount)?[paragraph('ATTENZIONE: budget superato')]:[]),...(missing?[paragraph(missing+' spese senza controvalore nella valuta del budget, escluse dal calcolo.')]:[])]:[]),btn('Imposta / modifica budget',budgetEditor,'primary'),...(b?[btn('Completa cambi mancanti (BCE)',convertExpenses,'small')]:[])),card('Spese e impegni per valuta',paragraph('Totale: '+lines(totals)),paragraph('Pagate: '+lines(paid)),paragraph('Da sostenere: '+lines(planned)),paragraph('Da verificare: '+lines(uncertain)),paragraph('Le spese sono registrate una sola volta; i prezzi delle prenotazioni non vengono sommati automaticamente.'),btn('+ Ricevuta / spesa',()=>expenseEditor(),'primary'),btn('Spesa rapida pagata',()=>expenseEditor({status:'Pagata',date:new Date().toLocaleDateString('sv-SE')}),'small')),...(b&&categories.size?[card('Ripartizione per categoria'+(missing?' (parziale)':''),...[...categories].sort((a,b)=>b[1]-a[1]).map(([label,value])=>el('div',{class:'travel-mini'},[paragraph(label+' · '+fmt(b.currency,value)),el('progress',{value:String(value),max:String(Math.max(committed,1)),style:'width:100%'})])) )]:[])];
+ }
+ function timelineView(root,tr){
+  const token=generation,url=path+'/trips/'+encodeURIComponent(tr.id)+'/timeline';
+  const host=el('div'),out=el('div'),day=input('timeline-day','','','date');
+  let data=null;
+  const active=()=>token===generation&&host.isConnected;
+  const format=t=>t.slice(0,16).replace('T',' ');
+  function draw(){
+   out.replaceChildren();if(!data)out.append(paragraph('Nessuna cronologia importata. Sono visibili le tappe previste.'));
+   const d=day.value,match=t=>!d||t.slice(0,10)===d;
+   const visits=(data?.visits||[]).filter(v=>match(v.startTime)),acts=(data?.activities||[]).filter(a=>match(a.startTime));
+   const paths=(data?.paths||[]).flatMap(p=>{const groups=[];let g=[];for(const x of p){if(match(x.time))g.push(x);else if(g.length){groups.push(g);g=[]}}if(g.length)groups.push(g);return groups});
+   const plans=trip.manifest.days.filter(v=>!d||v.date===d).map(v=>(v.route_points||[]).map(resolveRoadPoint).filter(located)).filter(p=>p.length);
+   const pts=paths.flat().concat(visits.map(v=>v.location),acts.flatMap(a=>[a.first,a.last]),plans.flat());
+   const known=acts.filter(a=>a.distanceMeters!=null),minutes=Math.round(acts.reduce((s,a)=>s+Math.max(0,Date.parse(a.endTime)-Date.parse(a.startTime)),0)/60000);
+   out.append(card('Riepilogo',paragraph((data?data.from+' — '+data.to+' · ':'')+visits.length+' visite · '+acts.length+' spostamenti · '+plans.flat().length+' tappe geolocalizzate previste'),paragraph((known.length?(known.reduce((s,a)=>s+a.distanceMeters,0)/1000).toLocaleString('it-IT',{maximumFractionDigits:1})+' km registrati':'Distanza non disponibile')+' · '+minutes+' min negli spostamenti registrati. Orari originali locali; gli eventi sono attribuiti alla data di inizio.')));
+   if(pts.length){
+    const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');svg.setAttribute('viewBox','0 0 768 768');svg.setAttribute('width','100%');svg.style.background='#162c3f';svg.style.touchAction='none';
+    const merc=p=>{const lat=Math.max(-85.05112878,Math.min(85.05112878,p.lat))*Math.PI/180;return [(p.lon+180)/360,(1-Math.asinh(Math.tan(lat))/Math.PI)/2]};
+    const anchor=merc(pts[0])[0],xy=p=>{const [x,y]=merc(p);return [anchor+((x-anchor+1.5)%1)-.5,y]};
+    let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity;
+    for(const p of pts){const [x,y]=xy(p);minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y)}
+    const z=Math.max(0,Math.min(18,Math.floor(Math.log2(1/Math.max(1e-9,maxX-minX,maxY-minY))))),n=2**z,cx=Math.floor((minX+maxX)/2*n),cy=Math.max(0,Math.min(n-1,Math.floor((minY+maxY)/2*n)));
+    const project=p=>{const [x,y]=xy(p);return [(x*n-cx+1)*256,(y*n-cy+1)*256]};
+    const make=(tag,attrs)=>{const n=document.createElementNS(ns,tag);Object.entries(attrs).forEach(([k,v])=>n.setAttribute(k,v));svg.append(n);return n};
+    const bg=make('image',{x:0,y:0,width:768,height:768});
+    for(const p of plans){const coords=p.map(project);if(coords.length>1)make('polyline',{points:coords.map(a=>a.join(',')).join(' '),fill:'none',stroke:'#008b88','stroke-width':3,'stroke-dasharray':'7 5','vector-effect':'non-scaling-stroke'});for(const [x,y] of coords)make('circle',{cx:x,cy:y,r:5,fill:'#008b88',stroke:'white'})}
+    for(const p of paths){const coords=p.map(project);if(coords.length>1)make('polyline',{points:coords.map(a=>a.join(',')).join(' '),fill:'none',stroke:'#e58617','stroke-width':2,'vector-effect':'non-scaling-stroke'});else make('circle',{cx:coords[0][0],cy:coords[0][1],r:3,fill:'#e58617'})}
+    for(const v of visits){const [x,y]=project(v.location);make('circle',{cx:x,cy:y,r:5,fill:'#ffd49a'})}
+    for(const a of acts){for(const p of [a.first,a.last]){const [x,y]=project(p);make('circle',{cx:x,cy:y,r:3,fill:'#a5b4fc'})}}
+    let x=0,y=0,w=768,h=768,drag=null;const refresh=()=>svg.setAttribute('viewBox',[x,y,w,h].join(' '));
+    const zoom=f=>{if(w*f<30||w*f>3200)return;x+=w*(1-f)/2;y+=h*(1-f)/2;w*=f;h*=f;refresh()};
+    svg.addEventListener('pointerdown',e=>{drag=[e.clientX,e.clientY,x,y];svg.setPointerCapture(e.pointerId)});
+    svg.addEventListener('pointermove',e=>{if(!drag)return;const r=svg.getBoundingClientRect();x=drag[2]-(e.clientX-drag[0])*w/r.width;y=drag[3]-(e.clientY-drag[1])*h/r.height;refresh()});
+    for(const e of ['pointerup','pointercancel','lostpointercapture'])svg.addEventListener(e,()=>drag=null);
+    const status=paragraph('Sfondo non caricato. Nessuna richiesta esterna.');
+    const mapBtn=btn('Carica cartografia Geoapify',()=>{
+     if(!confirm('Caricare la mappa dell’area? Geoapify riceverà gli indici delle tessere, non le visite o il tracciato.'))return;
+     mapBtn.disabled=true;status.textContent='Caricamento cartografia…';
+     bg.addEventListener('load',()=>{status.textContent='Geoapify · © OpenMapTiles · © OpenStreetMap contributors';mapBtn.disabled=false},{once:true});
+     bg.addEventListener('error',()=>{status.textContent='Cartografia non disponibile. Verifica la chiave Geoapify.';mapBtn.disabled=false},{once:true});
+     bg.setAttribute('href','api/personal/trips/'+encodeURIComponent(tr.id)+'/timeline/map/'+z+'/'+((cx%n+n)%n)+'/'+cy);
+    },'small');
+    out.append(card('Previsto / effettivo',toolbar(btn('+ Zoom',()=>zoom(.7),'small'),btn('− Zoom',()=>zoom(1/.7),'small'),btn('Centra',()=>{x=0;y=0;w=768;h=768;refresh()},'small'),mapBtn),svg,status,paragraph('Verde tratteggiato: collegamento schematico delle tappe previste, non percorso stradale. Arancione: percorso registrato; giallo: visite; lilla: estremi. Nessuna ricostruzione dei tratti mancanti.')));
+   }
+   const events=[...visits.map(v=>({v,kind:'Visita'})),...acts.map(v=>({v,kind:'Spostamento'}))].sort((a,b)=>Date.parse(a.v.startTime)-Date.parse(b.v.startTime));
+   const labels={WALKING:'A piedi',IN_PASSENGER_VEHICLE:'In auto',IN_VEHICLE:'Veicolo',CYCLING:'Bicicletta',FLYING:'Volo',IN_BUS:'Autobus',IN_TRAIN:'Treno'};
+   for(const {v,kind} of events.slice(0,500))out.append(card(kind+(v.mode?' · '+(labels[v.mode]||v.mode):''),paragraph(format(v.startTime)+' — '+format(v.endTime)),paragraph(v.location?v.location.lat+', '+v.location.lon:v.distanceMeters!=null?(v.distanceMeters/1000).toFixed(1)+' km':'Distanza non disponibile')));
+   if(events.length>500)out.append(paragraph('Mostrati i primi 500 eventi: filtra per giornata.'));
+   const planned=trip.manifest.days.find(x=>x.date===d);
+   if(planned)out.append(card('Diario della giornata',spotPhoto(trip.manifest.travel_photos?.['day:'+d]),paragraph(trip.state.notes[d]||'Nessuna annotazione'),btn('Apri giornata e modifica note / foto',()=>{selected=d;switchTab('giornata')},'small')));
+  }
+  const loadDiary=async()=>{try{const r=await api(url);if(active()){data=r.data;draw()}}catch(e){if(active())report(e)}};
+  host.append(card('Diario di bordo',paragraph('Solo il periodo confermato. Cartografia esterna facoltativa. Il backup con diario contiene posizioni private.'),field('Giornata (vuoto = tutte)',day),toolbar(btn('Aggiorna',loadDiary,'primary'),btn('Esporta ZIP con diario',()=>{if(confirm('Il file conterrà la cronologia delle posizioni. Conservarlo in modo sicuro. Continuare?')){const a=el('a',{href:'api/personal/trips/'+encodeURIComponent(tr.id)+'/export?include_timeline=true',download:''});host.append(a);a.click();a.remove()}},'small'),btn('Cancella cronologia',async()=>{if(!confirm('Eliminare la cronologia importata di questo viaggio?'))return;try{await api(url+'/clear',{method:'POST'});if(active())loadDiary()}catch(e){report(e)}},'small'))),out);
+  day.addEventListener('change',draw);root.append(host);loadDiary();
+ }
+ function tripCountdown(m){
+  const values=(m.bookings||[]).filter(b=>bookingKind(b)==='flight').flatMap(b=>[...(b.lines||[]),...(b.fields||[])].filter(p=>Array.isArray(p)&&/^(data e ora di partenza|data e ora partenza|departure datetime|partenza programmata)$/i.test(String(p[0]).trim())).map(p=>String(p[1]).trim()));
+  const timestamps=[...new Set(values.filter(v=>v.slice(0,10)===m.trip.start&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:\d{2})$/.test(v)&&Number.isFinite(Date.parse(v))).map(v=>Date.parse(v)))].sort((a,b)=>a-b);
+  const target=timestamps.length===1?timestamps[0]:null;
+  const container=el('div',{class:'elegance-extra countdown-strip'});
+  function tick(){
+   if(!container.isConnected||!unlocked||S.view!=='personal')return;
+   const today=localDay(),days=Math.round((Date.parse(m.trip.start+'T12:00:00Z')-Date.parse(today+'T12:00:00Z'))/86400000);
+   const minutes=target==null?null:Math.max(0,Math.ceil((target-Date.now())/60000));
+   if(target!==null&&minutes>0){container.replaceChildren(...[[Math.floor(minutes/1440),'giorni'],[Math.floor(minutes%1440/60),'ore'],[minutes%60,'min']].map(([n,l])=>el('div',{},[node('strong','',String(n)),node('span','',l)])),node('span','countdown-note','Orario da prenotazione con fuso esplicito'))}
+   else if(days>0){container.replaceChildren(el('div',{},[node('strong','',String(days)),node('span','','giorni')]),node('span','countdown-note','Alla data di partenza · orario non verificato'))}
+   else container.replaceChildren(node('strong','',today>m.trip.end?'Viaggio concluso':today===m.trip.start?'Giorno della partenza':'In viaggio'));
+   if(target!==null&&minutes>0)setTimeout(tick,60000);
+  }
+  requestAnimationFrame(tick);return container;
+ }
+ function budgetSummary(m){
+  const b=m.budget;
+  if(!b||!Number.isFinite(Number(b.amount))||Number(b.amount)<=0)return card('Budget e spese',paragraph('Budget non impostato'),btn('Apri budget',()=>switchTab('spese'),'primary'));
+  const limit=Math.round(Number(b.amount)*100);let used=0,missing=0;
+  for(const e of m.expenses||[]){
+   const v=e.currency===b.currency?e.amount:e.base_currency===b.currency?e.base_amount:null;
+   if(v==null||v===''||!Number.isFinite(Number(v)))missing++;else used+=Math.round(Number(v)*100);
+  }
+  const percent=Math.max(0,Math.round(used/limit*100)),money=v=>b.currency+' '+(v/100).toLocaleString('it-IT',{minimumFractionDigits:2,maximumFractionDigits:2});
+  const ring=el('div',{class:'elegance-ring'+(used>limit?' over':'') ,style:'--percent:'+Math.min(100,percent)+'%',role:'img','aria-label':percent+'% del budget impegnato'},[node('strong','',percent+'%')]);
+  return card('Budget e spese',el('div',{class:'elegance-budget'},[ring,el('div',{},[paragraph('Budget: '+money(limit)),node('strong','',(missing?'Residuo parziale: ':'Residuo: ')+money(limit-used)),paragraph('Impegni registrati: '+money(used))])]),...(missing?[paragraph(missing+' spese senza cambio: escluse dal calcolo.')]:[]),...(used>limit?[paragraph('Budget superato.')]:[]),btn('Apri budget',()=>switchTab('spese'),'primary'));
+ }
+ function plannedTimeline(m){
+  const today=localDay(),entries=m.days.slice().sort((a,b)=>a.date.localeCompare(b.date));
+  const upcoming=entries.filter(d=>d.date>=today),visible=(upcoming.length?upcoming:entries).slice(0,5);
+  return card('Timeline del viaggio',...(visible.length?visible.map(d=>el('button',{class:'elegance-timeline-row',type:'button',onclick:()=>{selected=d.date;switchTab('giornata')}},[node('span','timeline-date',dayFmt(d.date)),el('div',{},[node('strong','',[d.place,d.headline].filter(Boolean).join(' · ')||'Programma da definire'),...bookingDayEntries(m,d).map(({booking:b,actions})=>node('p','sub',[actions.join(' / '),b.title].filter(Boolean).join(' · ')))]),ico('chevron')])):[paragraph('Itinerario non ancora definito.')]),btn('Tutte le giornate',()=>switchTab('giornata'),'small'),btn('Tutte le prenotazioni',()=>switchTab('prenotazioni'),'small'));
+ }
+ function weatherCard(m){
+  const token=generation,id=m.trip.id;
+  const raw=m.days.find(d=>d.date>=localDay()&&d.place)?.place||m.days.find(d=>d.place)?.place||'';
+  const destination=String(raw).split(/\s*(?:→|->|➝|⇒|⟶)\s*/).pop().trim().slice(0,120);
+  const preferenceURL=path+'/trips/'+encodeURIComponent(id)+'/weather-preference';
+  const query=input('weather-city','Città di destinazione',destination);query.maxLength=120;
+  const results=el('div',{class:'weather-results'}),out=el('div',{class:'weather-output'}),saved=el('div',{class:'weather-saved'});
+  const searchPanel=el('details',{class:'weather-search-panel'},[node('summary','','Impostazioni meteo'),saved,paragraph('Solo il nome cercato e le coordinate arrotondate vengono inviati a Open-Meteo.'),field('Località',query),btn('Cerca località',find,'small'),results]);
+  const active=()=>token===generation&&trip?.manifest.trip.id===id&&host.isConnected;
+  let request=0,current=null;
+  const value=(n,unit)=>typeof n==='number'&&Number.isFinite(n)?Math.round(n)+unit:'—';
+  const icons={sun:'☀️',moon:'🌙','cloud-sun':'⛅','cloud-moon':'☁️',cloud:'☁️',fog:'🌫️',drizzle:'🌦️',rain:'🌧️',snow:'❄️',storm:'⛈️',unknown:'—'};
+  function symbol(kind){return el('span',{class:'weather-symbol','aria-hidden':'true',text:icons[kind]||icons.unknown})}
+  const refreshButton=el('button',{type:'button',class:'btn weather-icon-button','aria-label':'Aggiorna meteo',title:'Aggiorna meteo',onclick:()=>current&&forecast(current)},[ico('refresh')]);refreshButton.hidden=true;
+  const settingsButton=el('button',{type:'button',class:'btn weather-icon-button','aria-label':'Impostazioni meteo',title:'Impostazioni meteo','aria-expanded':'false',onclick:()=>{searchPanel.open=!searchPanel.open}},[ico('settings')]);
+  const disableButton=btn('Disattiva meteo',clear,'small');disableButton.hidden=true;
+  searchPanel.append(disableButton);
+  searchPanel.firstElementChild.hidden=true;
+  searchPanel.addEventListener('toggle',()=>settingsButton.setAttribute('aria-expanded',String(searchPanel.open)));
+  const detailPanel=el('details',{class:'weather-full'});
+  const controls=el('div',{class:'weather-compact-controls'},[detailPanel,refreshButton,settingsButton]);
+  const host=card('Meteo a destinazione',out,controls,searchPanel,el('a',{href:'https://open-meteo.com/',target:'_blank',rel:'noopener noreferrer',class:'weather-credit',text:'Open-Meteo · CC BY 4.0'}));
+  host.classList.add('weather-widget');
+  function setPreferences(p){
+   current=p.selected||null;refreshButton.hidden=!current;disableButton.hidden=!current;detailPanel.hidden=true;
+   saved.replaceChildren(...(p.places||[]).filter(x=>!current||x.latitude!==current.latitude||x.longitude!==current.longitude).map(x=>btn(x.label.split(',')[0],()=>selectPlace(x),'small')));
+   searchPanel.open=!current;
+  }
+  async function find(){
+   detailPanel.hidden=true;
+   const serial=++request;results.replaceChildren();out.replaceChildren(paragraph('Ricerca località…'));
+   try{
+    const r=await api(path+'/weather/search',{method:'POST',body:JSON.stringify({query:query.value.trim()})});
+    if(!active()||serial!==request)return;
+    const places=r.places||[];
+    if(places.length===1){await selectPlace(places[0]);return}
+    out.replaceChildren(paragraph(places.length?'Conferma la città corretta una sola volta.':'Nessuna località trovata.'));
+    for(const place of places)results.append(btn(place.label,()=>selectPlace(place),'small'));
+   }catch(e){if(active()&&serial===request)out.replaceChildren(paragraph(e.message||'Ricerca non disponibile'))}
+  }
+  async function selectPlace(place){
+   const serial=++request;out.replaceChildren(paragraph('Salvataggio località…'));
+   try{
+    const p=await api(preferenceURL,{method:'POST',body:JSON.stringify(place)});
+    if(!active()||serial!==request)return;
+    setPreferences(p);results.replaceChildren();await forecast(p.selected);
+   }catch(e){if(active()&&serial===request)out.replaceChildren(paragraph(e.message||'Località non salvata'))}
+  }
+  async function clear(){
+   const serial=++request;
+   try{
+    const p=await api(preferenceURL,{method:'POST',body:JSON.stringify({clear:true})});
+    if(!active()||serial!==request)return;
+    setPreferences(p);results.replaceChildren();out.replaceChildren(paragraph('Seleziona la destinazione per attivare il meteo.'));
+   }catch(e){if(active()&&serial===request)out.replaceChildren(paragraph(e.message||'Impossibile disattivare'))}
+  }
+  async function forecast(place){
+   if(!place)return;
+   detailPanel.hidden=true;detailPanel.open=false;
+   const serial=++request;out.replaceChildren(paragraph('Aggiornamento previsioni…'));
+   try{
+    const r=await api(path+'/weather/forecast',{method:'POST',body:JSON.stringify({latitude:place.latitude,longitude:place.longitude})});
+    if(!active()||serial!==request)return;
+    const days=(r.days||[]).filter(d=>d.date>=m.trip.start&&d.date<=m.trip.end);
+    const currentInfo=r.current||{};
+    out.replaceChildren(el('div',{class:'weather-current'},[symbol(currentInfo.icon),el('div',{class:'weather-place'},[node('strong','',place.label),node('span','weather-condition',currentInfo.condition||'')]),node('strong','weather-temperature',value(currentInfo.temperature,'°C'))]));
+    const allDays=(r.days||[]);
+    const shown=days.length?days:allDays;
+    if(!days.length)out.append(node('p','weather-notice','Date del viaggio fuori dalla previsione disponibile; prossimi giorni nella località.'));
+    if(shown.length)out.append(el('div',{class:'weather-compact-days'},shown.slice(0,5).map(d=>el('div',{class:'weather-compact-day',title:d.condition||'', 'aria-label':dayFmt(d.date)+' · '+d.condition+' · '+value(d.min,'°')+' / '+value(d.max,'°')},[node('span','weather-date',dayFmt(d.date)),symbol(d.icon),node('strong','weather-range',value(d.min,'°')+'/'+value(d.max,'°'))]))));
+    detailPanel.replaceChildren(node('summary','','Previsioni complete'),el('div',{class:'weather-full-content'},[paragraph(place.label),paragraph('Condizioni attuali: '+(currentInfo.condition||'')+' · '+(currentInfo.time||'').replace('T',' ')+' (ora locale)'),paragraph('Aggiornato: '+fmt(r.updated_at)),el('div',{class:'weather-days'},shown.map(d=>el('div',{class:'weather-day'},[node('strong','',dayFmt(d.date)),symbol(d.icon),paragraph(d.condition),node('strong','',value(d.min,'°')+' / '+value(d.max,'°')),paragraph('Pioggia: '+value(d.rain,'%'))])))]));
+    detailPanel.hidden=false;
+   }catch(e){if(active()&&serial===request)out.replaceChildren(paragraph(e.message||'Previsioni non disponibili'),btn('Riprova',()=>forecast(place),'small'))}
+  }
+  detailPanel.hidden=true;
+  out.append(paragraph('Caricamento località…'));
+  requestAnimationFrame(async()=>{
+   if(!active())return;
+   const serial=++request;
+   try{
+    const p=await api(preferenceURL);
+    if(!active()||serial!==request)return;
+    setPreferences(p);
+    if(current)await forecast(current);
+    else out.replaceChildren(paragraph('Conferma la città una sola volta: poi il meteo si aggiornerà all’apertura del viaggio.'));
+   }catch(e){if(active()&&serial===request){searchPanel.open=false;out.replaceChildren(paragraph(e.message||'Preferenze meteo non disponibili'))}}
+  });
+  return host;
+ }
+ function show(root){
+  const m=trip.manifest,tr=m.trip,st=trip.state;
+  const now=new Date(),today=now.getFullYear()+'-'+String(now.getMonth()+1).padStart(2,'0')+'-'+String(now.getDate()).padStart(2,'0'),delta=Math.round((new Date(tr.start+'T12:00:00')-new Date(today+'T12:00:00'))/86400000);
+  const status=delta>0?delta+' giorni alla partenza':today<=tr.end?'In viaggio':'Viaggio concluso';
+  const hero=el('section',{class:'travel-hero'+(m.cover?' has-photo':'')},[...(m.cover?[el('img',{class:'travel-cover',src:'data:image/jpeg;base64,'+m.cover.jpeg,alt:'Copertina del viaggio'})]:[]),el('div',{class:'travel-hero-inner'},[node('div','travel-kicker','IL TUO VIAGGIO'),node('h2','',tr.title),node('p','',tr.subtitle||''),el('div',{class:'travel-hero-meta'},[node('span','travel-status',status),node('span','',dayFmt(tr.start)+' — '+dayFmt(tr.end))]),toolbar(btn('Oggi / prossima giornata',()=>{selected=m.days.find(d=>d.date>=today)?.date||m.days[0]?.date;switchTab('giornata')},'primary'),btn('Cambia copertina',coverEditor,'small'))]),...(m.cover?[el('div',{class:'travel-credit'},[m.cover.credit||'',m.cover.license?' · '+m.cover.license:'',safeLink(m.cover.source,'Fonte')])]:[])]);
+  root.append(hero,tripCountdown(m));
+  const header=el('nav',{class:'travel-tabs'},[...[['panoramica','Panoramica'],['giornata','Roadmap'],['prenotazioni','Prenotazioni'],['guide','Guide'],['timeline','Diario di bordo'],['spese','Budget'],['documenti','Documenti']].map(([k,l])=>btn(l,()=>switchTab(k),tab===k?'primary':'small')),el('a',{class:'btn small',href:'api/personal/trips/'+encodeURIComponent(tr.id)+'/export',download:'',text:'Esporta ZIP'})]);
+  root.append(header);
+  if(tab==='panoramica'){
+   const next=m.days.find(d=>d.date>=today)||m.days[0];
+   const nextCard=()=>{const stop=(next?.route_points||[]).find(p=>!p.reached&&resolveRoadPoint(p));const loc=stop&&resolveRoadPoint(stop);return card('Prossima destinazione',paragraph(next?dayFmt(next.date)+' · '+[next.place,next.headline].filter(Boolean).join(' — '):'Da pianificare'),loc?locationLine(loc):paragraph(next?.description),btn('Apri Roadmap',()=>{selected=next?.date;switchTab('giornata')},'primary'))};
+   const classicNext=nextCard();classicNext.classList.add('classic-weather-next');
+   const eleganceNext=nextCard();eleganceNext.classList.add('elegance-extra');
+   const budget=budgetSummary(m),timeline=plannedTimeline(m);budget.classList.add('elegance-extra');timeline.classList.add('elegance-extra');
+   const widgets=el('div',{class:'travel-grid weather-overview-grid'},[el('div',{class:'weather-overview-left'},[budget,weatherCard(m)]),timeline,classicNext]);
+   root.append(widgets);
+   const policies=m.bookings.filter(b=>bookingKind(b)==='insurance'||((!b.kind||b.kind==='other')&&/assicurazion|polizza|insurance/i.test(String(b.type||''))));
+   if(policies.length)root.append(el('section',{class:'travel-insurance-quick'},[el('span',{class:'travel-booking-icon'},[bookingIcon('shield')]),el('div',{class:'travel-template-copy'},[node('strong','','Assicurazione viaggio'),paragraph('Polizze e contatti di assistenza a portata di mano')]),...policies.map(b=>toolbar(...bookingDocs(b).map(a=>doc(a.file,a.label)),btn('Apri '+b.title,()=>{focusBooking=b.id;switchTab('prenotazioni')},'small')))]));
+   const all=m.days.flatMap(d=>d.checks),checked=Object.values(st.checks).reduce((a,x)=>a+x.length,0);
+   root.append(el('div',{class:'travel-metrics'},[[m.days.length,'Giornate','giornata'],[m.bookings.length,'Prenotazioni','prenotazioni'],[allDocs(m).size,'Documenti','documenti'],[checked+'/'+all.length,'Checklist','giornata']].map(([n,l,k])=>el('button',{class:'travel-metric',onclick:()=>switchTab(k)},[node('strong','',String(n)),node('span','',l)]))));
+   root.append(el('div',{class:'travel-grid travel-overview-actions'},[eleganceNext,card('Organizza in pochi passaggi',paragraph('Parti da una conferma di prenotazione, da un PDF o da un testo.'),toolbar(btn('Acquisisci con AI',aiEditor,'primary'),btn('+ Prenotazione',()=>bookingEdit({},-1),'small')),btn('Aggiungi spesa',()=>expenseEditor(),'small')),card('Guide per il viaggio',...m.guides.slice(0,4).map(g=>el('div',{class:'travel-mini'},[node('strong','',g.title),doc(g.doc,'PDF')])),btn('Tutte le guide',()=>switchTab('guide'),'small')),card('Prenotazioni',...m.bookings.slice(0,4).map(b=>el('div',{class:'travel-mini'},[node('strong','',b.title),navLink(b)])),btn('Tutte le prenotazioni',()=>switchTab('prenotazioni'),'small'))]));
+  }else if(tab==='timeline'){
+   timelineView(root,tr);
+  }else if(tab==='spese'){
+   root.append(...budgetCards(m));const bookingCosts=bookingCostCard(m);if(bookingCosts)root.append(bookingCosts);
+   for(const [i,e] of (m.expenses||[]).entries())root.append(card(e.title,paragraph([e.date?dayFmt(e.date):'',e.category,e.currency+' '+e.amount,e.status||'Da verificare',e.notes].filter(Boolean).join(' · ')),paragraph(m.bookings.find(b=>b.id===e.booking_id)?.title||''),paragraph(e.fx_source?e.fx_source+' · '+e.fx_date:''),toolbar(doc(e.doc),btn('Modifica',()=>expenseEditor(e,i),'small'),btn('Elimina',()=>deleteExpense(i),'small'))));
+  }else if(tab==='prenotazioni'){
+   root.append(toolbar(btn('+ Prenotazione',()=>bookingEdit({},-1),'primary'),btn('Acquisisci con AI',aiEditor,'primary'),btn('Gestisci tipologie',templateManager,'small')));
+   for(const [i,b] of m.bookings.entries()){const item=card(b.title,spotPhoto(m.travel_photos?.['booking:'+b.id]),paragraph([b.type,b.date,b.status,b.ref,b.place,b.price].filter(Boolean).join(' · ')),lines(b.lines),lines(b.template_label?(b.fields||[]).filter(([,v])=>String(v).trim()):b.fields),...(b.locations||[]).map(locationLine),toolbar(...bookingDocs(b).map(a=>doc(a.file,a.label)),btn('Gestisci PDF ('+bookingDocs(b).length+')',()=>manageBookingDocs(b),'small'),navLink(b),safeLink(b.source,'Fonte'),safeLink(b.extraLink,b.extraLabel||'Link'),btn('Gestisci luoghi',()=>geoEditor(b,i),'small'),btn('Foto della tappa',()=>coverEditor('booking:'+b.id,b.place||b.title),'small'),btn('Modifica',()=>bookingEdit(b,i),'small')));if(bookingKind(b)==='flight')item.append(btn('Apri prenotazione · Stato volo',()=>flightDetail(b),'primary'));root.append(item);if(focusBooking===b.id){focusBooking='';requestAnimationFrame(()=>{if(item.isConnected)item.scrollIntoView({block:'start'})})}}
+  }else if(tab==='guide'){
+   root.append(toolbar(btn('+ Guida',()=>guideEdit({},-1),'primary')));
+   for(const [i,g] of m.guides.entries())root.append(card(g.title,paragraph([g.category,g.severity,g.summary].filter(Boolean).join(' · ')),lines(g.items),toolbar(doc(g.doc),...(g.links||[]).map(l=>safeLink(l.url,l.label)),btn('Modifica',()=>guideEdit(g,i),'small'))));
+  }else if(tab==='documenti'){
+   const file=el('input',{type:'file',accept:'.pdf',class:'field'});
+   root.append(card('Aggiungi PDF',toolbar(file,btn('Carica',async()=>{if(!file.files[0])return;const f=new FormData();f.append('file',file.files[0]);try{await api(path+'/trips/'+encodeURIComponent(tr.id)+'/documents',{method:'POST',body:f});await load(tr.id);tab='documenti';render(main)}catch(e){report(e)}},'primary'))));
+   const docs=allDocs(m);
+   for(const [name,title] of docs)root.append(card(title,paragraph(name),toolbar(doc(name),btn('Sostituisci PDF',()=>replaceDocument(name),'small'))));
+  }else{
+   const d=m.days.find(x=>x.date===selected)||m.days[0];if(!d)return;
+   root.append(el('div',{class:'travel-days'},m.days.map(day=>btn(dayFmt(day.date),()=>{selected=day.date;render(main)},day.date===d.date?'primary':'small'))));
+   root.append(card([d.date,d.place,d.headline].filter(Boolean).join(' · '),spotPhoto(m.travel_photos?.['day:'+d.date]),paragraph(d.description),toolbar(btn('Foto della giornata',()=>coverEditor('day:'+d.date,d.place||d.headline),'small'),btn('Modifica giornata',()=>dayEdit(d),'small'),btn('+ Evento',()=>eventEdit(d,{},-1),'primary'))));
+   root.append(roadmapLocations(d),roadmapMap(d),routeCard(d),roadmapDirectory());const schedule=bookingSchedule(d);if(schedule)root.append(schedule);
+   const timeline=el('div',{class:'travel-timeline'});root.append(timeline);
+   for(const [i,e] of d.events.entries()){
+    const b=m.bookings.find(x=>x.id===e.bid),g=m.guides.find(x=>x.id===e.gid);
+    const docs=toolbar(...(b?bookingDocs(b).map(a=>doc(a.file,a.label)):[]),b&&safeLink(b.source,'Fonte'),b&&safeLink(b.extraLink,b.extraLabel||'Link'),g&&doc(g.doc,'PDF guida'),g&&btn('Guide',()=>{tab='guide';render(main)},'small'));
+    const fold=docs.childElementCount?el('details',{class:'roadmap-documents'},[el('summary',{text:'Documenti e guide'}),docs]):null;
+    timeline.append(card([e.time,b?.title||e.title].filter(Boolean).join(' · '),b?paragraph('Prenotazione collegata · '+(b.date||'')+' · '+(b.status||'')):null,paragraph([b&&e.title!==b.title?e.title:'',e.type,e.warning?'ATTENZIONE':'',e.details].filter(Boolean).join(' · ')),...(b?.locations||[]).map(locationLine),toolbar(b&&!(b.locations||[]).length?navLink(b):null,btn('Modifica',()=>eventEdit(d,e,i),'small')),fold))
+   }
+   const checks=card('Checklist');for(const [i,c] of d.checks.entries()){
+    const cb=el('input',{type:'checkbox',checked:(st.checks[d.date]||[]).includes(i)});cb.addEventListener('change',()=>save(t=>{const a=new Set(t.state.checks[d.date]||[]);cb.checked?a.add(i):a.delete(i);t.state.checks[d.date]=[...a]}).catch(report));checks.append(el('label',{class:'rowtask'},[cb,c]))
+   }
+   checks.append(btn('+ Voce',()=>editor('Nuovo promemoria',[['text','Testo','']],v=>save(t=>t.manifest.days.find(x=>x.date===d.date).checks.push(v.text))),'small'));root.append(checks);
+   const original=st.notes[d.date]||'',draft=dayNoteDrafts.get(d.date);
+   const notes=el('textarea',{class:'field',rows:'5','data-nextdo-day-note':'',value:draft?.text??original});
+   const hint=paragraph(draft?'Modifiche non salvate.':'');hint.setAttribute('aria-live','polite');
+   notes.addEventListener('input',()=>{
+    const base=dayNoteDrafts.get(d.date)?.base??original;
+    if(notes.value===original)dayNoteDrafts.delete(d.date);else dayNoteDrafts.set(d.date,{text:notes.value,base});
+    hint.textContent=dayNoteDrafts.has(d.date)?'Modifiche non salvate.':'';
+   });
+   const saveNote=btn('Salva note',async()=>{
+    if(busy||!trip)return;
+    const pending=dayNoteDrafts.get(d.date),text=notes.value;
+    if(pending&&pending.base!==(trip.state.notes[d.date]||'')&&!confirm('La nota salvata è cambiata su un altro dispositivo. Sostituirla con la tua bozza?'))return;
+    busy=true;notes.disabled=true;saveNote.disabled=true;
+    try{await save(t=>{t.state.notes[d.date]=text},()=>dayNoteDrafts.delete(d.date))}catch(e){report(e)}finally{busy=false;notes.disabled=false;saveNote.disabled=false}
+   },'primary');
+   root.append(card('Note della giornata',notes,hint,saveNote));
+  }
+ }
+ function goBack(){
+  if(busy)return true;
+  if(section!=='trips'){if(section!=='home'){section='home';render(main);return true}return false}
+  if(trip&&tab!=='panoramica'){
+   tab='panoramica';render(main);return true;
+  }
+  if(trip){if(canLeave()){trip=null;render(main)}return true}
+  section='home';render(main);return true;
+ }
+ function openCreate(kind,day=''){
+  if(kind==='note')day='';
+  if(busy||S.view!=='personal'||!main?.isConnected)return;
+  if(unlocked){editItem(kind,day?{due_at:day}:{},{stay:true});return}
+  pendingCreate={kind,day};section='home';trip=null;render(main);
+ }
+ async function personalResults(query,alerts=false){
+  if(busy||S.view!=='personal'||document.querySelector('.modalback'))return;
+  if(!unlocked){msg('Sblocca prima l’Area Personale con il PIN.',true);return}
+  const token=generation;
+  const {box,back}=modal(alerts?'Avvisi · Area Personale':'Ricerca · Area Personale');back.setAttribute('data-personal-modal','');
+  const results=el('div',{class:'search-results','aria-live':'polite'},[paragraph('Caricamento…')]);
+  box.append(paragraph(alerts?'Impegni urgenti, da verificare o in scadenza nei prossimi 7 giorni. Non è lo storico delle notifiche push.':'Titolo e descrizione, anche degli impegni completati.'),results,btn('Chiudi',()=>back.remove(),'small'));
+  try{
+   const data=await api(path+'/items');if(token!==generation||!back.isConnected||!unlocked)return;
+   const q=normalizedSearch(query);
+   const matches=data.items.filter(x=>alerts?x.kind!=='note'&&x.status!=='done'&&(x.status==='review'||x.priority==='urgent'||(x.due_at&&x.due_at.slice(0,10)<=dayOffset(6))):normalizedSearch(x.title+' '+x.description).includes(q));
+   results.replaceChildren(paragraph(matches.length+' risultati'));
+   for(const x of matches)results.append(el('button',{type:'button',class:'personal-item-row',onclick:()=>{back.remove();editItem(x.kind,x,{stay:true})}},[node('strong','',x.title),node('span','sub',fmt(x.due_at)+' · '+({todo:'Da fare',review:'Da verificare',done:'Completato'}[x.status]||x.status))]));
+  }catch(e){if(token===generation&&back.isConnected)results.replaceChildren(paragraph(e.message))}
+ }
+ return {render,lock,suspend,goBack,canLeave,openCreate,searchItems:q=>personalResults(q),showAlerts:()=>personalResults('',true),creationDay:()=>section==='home'&&unlocked?personalCalendarState?.day||'':'',isBusy:()=>busy};
+})();
+?'USD':raw==='€'?'EUR':raw;
+  const amount=(match[2]||match[3]).replace(',','.');
+  if(Number(amount)>10000000)return null;
+  return {amount,currency,status:'Da verificare'};
+ }
  function bookingCostCard(m){
   const candidates=bookingCostCandidates(m);
   if(!candidates.length)return null;
-  return card('Importi delle prenotazioni da riconciliare',paragraph('Importi originali già registrati nella prenotazione; non sommati ai totali finché non collegati a una spesa, per evitare duplicazioni o cambi presunti.'),...candidates.map(b=>el('div',{class:'travel-mini'},[el('div',{},[node('strong','',b.title),paragraph(b.price)]),btn('Apri prenotazione',()=>{focusBooking=b.id;switchTab('prenotazioni')},'small')])));
+  return card('Importi delle prenotazioni da riconciliare',paragraph('Importi originali già registrati nella prenotazione; non sommati ai totali finché non collegati a una spesa, per evitare duplicazioni o cambi presunti.'),...candidates.map(b=>{
+   const parsed=bookingPrice(b.price),unlinked=(m.expenses||[]).map((e,i)=>({e,i})).filter(({e})=>!e.booking_id);
+   const item=card(b.title,paragraph(b.price),toolbar(btn('Apri prenotazione',()=>{focusBooking=b.id;switchTab('prenotazioni')},'small'),btn('Registra importo',()=>expenseEditor({title:b.title,category:b.type||'',booking_id:b.id,doc:b.doc||'',...(parsed||{amount:'',currency:''})}),'small')));
+   if(unlinked.length){
+    const pick=select('expense-index',[['','Collega una spesa già registrata'],...unlinked.map(({e,i})=>[String(i),[e.title,e.currency,e.amount].join(' · ')])],'');
+    item.append(toolbar(pick,btn('Collega spesa',async()=>{if(busy||pick.value==='')return;if(!confirm('Associare la spesa esistente alla prenotazione senza modificare gli importi?'))return;busy=true;try{await save(t=>{const e=t.manifest.expenses[Number(pick.value)];if(e.booking_id)throw Error('Spesa già collegata');e.booking_id=b.id})}catch(e){report(e)}finally{busy=false}},'small')));
+   }
+   return item;
+  }));
  }
  function roadmapLocations(d){
   const points=d.route_points||[],pending=points.find(p=>!p.reached&&resolveRoadPoint(p));
