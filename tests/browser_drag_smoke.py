@@ -472,9 +472,7 @@ def main():
      selected.get_by_role('button',name='Segna raggiunta',exact=True).click()
      weather_page.locator('.roadmap-selected-detail').get_by_text('Raggiunta',exact=True).wait_for()
      def browser_trip():
-      result=weather_page.evaluate("async url=>{const response=await fetch(url,{credentials:'same-origin'});return {status:response.status,data:await response.json()}}",trip_url)
-      assert result['status']==200,result
-      return result['data']
+      return weather_page.evaluate("url=>api(url)",trip_url.replace('/api',''))
      persisted=browser_trip()
      assert persisted['manifest']['days'][0]['route_points'][0]['reached'] is True
      assert persisted['manifest']['bookings'][0]['price']=='EUR 120,50'
