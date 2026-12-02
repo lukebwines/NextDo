@@ -152,3 +152,16 @@
 .personal-attachment-row{padding-block:10px;border-top:1px solid var(--stroke);overflow-wrap:anywhere}
 .personal-attachment-row p{margin-block:2px 6px}
 .personal-attachment-row .toolbar{margin:0}
+
+/* Unified Roadmap: responsive, no duplicated storage. */
+.roadmap-next{border-color:var(--travel-accent)!important;background:linear-gradient(125deg,#54cbd014,transparent)}
+.roadmap-strip{display:flex;align-items:center;gap:12px;overflow-x:auto;padding:6px 0 16px}
+.roadmap-strip .btn{flex:none;position:relative;max-width:16rem;white-space:normal;overflow-wrap:anywhere}
+.roadmap-strip .btn:not(:last-child):after{content:"";position:absolute;left:100%;top:50%;width:12px;height:2px;background:var(--travel-accent)}
+.roadmap-stops{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.roadmap-stops .travel-card{min-width:0;margin:0}
+.roadmap-stops .travel-mini{flex-wrap:wrap}
+.roadmap-directory>summary{cursor:pointer;font-weight:700;margin-bottom:8px}
+.roadmap-directory>section{margin-top:12px}
+.roadmap-documents>summary{cursor:pointer;font-size:13px;font-weight:600;margin-top:8px}
+@media(max-width:640px){.roadmap-stops{grid-template-columns:minmax(0,1fr)}.roadmap-next .toolbar .btn{min-height:44px}.roadmap-strip .btn{max-width:12rem}}
