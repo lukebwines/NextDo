@@ -778,6 +778,18 @@ const NextDoPersonal=(()=>{
   for(const a of text.matchAll(new RegExp('\\b(\\d{1,2})(?:\\s*[-–—]\\s*(\\d{1,2}))?\\s+('+month+')\\s+(\\d{4})\\b','g'))){const m=months.indexOf(a[3])+1;add(a[4],m,a[1]);if(a[2])add(a[4],m,a[2])}
   return [...dates].sort();
  }
+ function explicitClock(value){
+  const text=String(value||'').trim();
+  const matches=[...text.matchAll(/(?:^|[\sT])([01]?\d|2[0-3]):([0-5]\d)(?=$|[\s:–—-])/g)];
+  if(matches.length!==1)return null;
+  return Number(matches[0][1])*60+Number(matches[0][2]);
+ }
+ function orderedEvents(events){
+  // Keep relative-position instructions (e.g. "prima dei controlli") in their original slots.
+  const rows=events.map((e,i)=>({e,i,clock:explicitClock(e.time)}));
+  const timed=rows.filter(x=>x.clock!==null).sort((a,b)=>a.clock-b.clock||a.i-b.i);let index=0;
+  return rows.map(x=>x.clock===null?x:timed[index++]).map(x=>[x.i,x.e]);
+ }
  function bookingDayEntries(m,day){
   const out=[];
   for(const b of m.bookings||[]){
@@ -1217,7 +1229,7 @@ const NextDoPersonal=(()=>{
    root.append(card([d.date,d.place,d.headline].filter(Boolean).join(' · '),spotPhoto(m.travel_photos?.['day:'+d.date]),paragraph(d.description),toolbar(btn('Foto della giornata',()=>coverEditor('day:'+d.date,d.place||d.headline),'small'),btn('Modifica giornata',()=>dayEdit(d),'small'),btn('+ Evento',()=>eventEdit(d,{},-1),'primary'))));
    root.append(roadmapLocations(d));const destinations=suggestedDestinationCard(d);if(destinations)root.append(destinations);root.append(roadmapMap(d),routeCard(d),roadmapDirectory());const schedule=bookingSchedule(d);if(schedule)root.append(schedule);
    const timeline=el('div',{class:'travel-timeline'});root.append(timeline);
-   for(const [i,e] of d.events.entries()){
+   for(const [i,e] of orderedEvents(d.events||[])){
     const b=m.bookings.find(x=>x.id===e.bid),g=m.guides.find(x=>x.id===e.gid);
     const docs=toolbar(...(b?bookingDocs(b).map(a=>doc(a.file,a.label)):[]),b&&safeLink(b.source,'Fonte'),b&&safeLink(b.extraLink,b.extraLabel||'Link'),g&&doc(g.doc,'PDF guida'),g&&btn('Guide',()=>{tab='guide';render(main)},'small'));
     const fold=docs.childElementCount?el('details',{class:'roadmap-documents'},[el('summary',{text:'Documenti e guide'}),docs]):null;
