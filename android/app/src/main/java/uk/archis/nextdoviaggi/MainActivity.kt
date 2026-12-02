@@ -1711,6 +1711,7 @@ class MainActivity : ComponentActivity() {
     private fun roadmapLocation(t:TripPackage,p:JSONObject):JSONObject? {
         if(p.str("booking_id").isBlank()&&p.str("location_id").isBlank())return p
         val b=t.bookings.firstOrNull{it.str("id")==p.str("booking_id")}?:return null
+        if(Regex("annullat|cancellat|cancelled",RegexOption.IGNORE_CASE).containsMatchIn(b.str("status")))return null
         return b.arr("locations").firstOrNull{it.str("id")==p.str("location_id")}
     }
     private fun roadmapEdit(t:TripPackage,day:String,action:String,fields:JSONObject){
@@ -1874,7 +1875,7 @@ class MainActivity : ComponentActivity() {
         for((i,p) in points.withIndex()){
             val loc=roadmapLocation(t,p)
             TravelCard("${i+1}. "+(loc?.str("label")?:p.str("label")),when{p.optBoolean("reached")->"Raggiunta";p===next->"Prossima tappa";else->"Da raggiungere"}){
-                if(loc!=null)Location(loc) else Text("Luogo collegato non disponibile. Aggiorna la Roadmap dal Web.",color=Sand)
+                if(loc!=null)Location(loc) else Text("Luogo collegato non disponibile o prenotazione annullata. Verifica la tappa.",color=Sand)
                 if(canEdit()){
                     Action(if(p.optBoolean("reached"))"Segna da raggiungere" else "Segna raggiunta",!busy){roadmapProgress(t,d.str("date"),p)}
                     var confirmRemove by remember(t.id,d.str("date"),p.str("id")){mutableStateOf(false)}
