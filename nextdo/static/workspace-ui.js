@@ -181,6 +181,8 @@ const NextDoWorkspace=(()=>{
    viewbar.append(view);
   }
   panel.append(viewbar);
+  const bulkRows=S.tasks.filter(t=>t.project_id===current.id&&t.can_bulk===true);
+  if(bulkRows.length)viewbar.append(opt('Operazioni massive',()=>bulkTaskForm(bulkRows),'small'));
   if(S.projectMode==='gantt'){
    panel.append(NextDoGantt.render(current));
    main.append(panel);
@@ -495,10 +497,13 @@ const NextDoWorkspace=(()=>{
   f.append(field('Titolo',title),field('Ambito',scope),el('div',{class:'full'},[field('Descrizione',desc)]),field('Stato',status),field('Responsabile',manager),field('Scadenza facoltativa',due),courseWrap,responsibilities,collaboratorPanel,memberBox.outer,
    el('label',{class:'full project-featured-option'},[featured,' Mostra Gantt nella Dashboard dei partecipanti']));
   update();
-  const actions=el('div',{class:'actions full'},[opt('Annulla',()=>back.remove()),el('button',{type:'submit',class:'btn primary',text:p?'Salva progetto':'Crea progetto'})]);
+  let saving=false;
+  const cancel=opt('Annulla',()=>{if(nextDoCanDismissModal(back))back.remove()});
+  const save=el('button',{type:'submit',class:'btn primary',text:p?'Salva progetto':'Crea progetto'});
+  const actions=el('div',{class:'actions full'},[cancel,save]);
   f.append(actions);
   f.addEventListener('submit',async e=>{
-   e.preventDefault();
+   e.preventDefault();if(saving)return;
    const assignments=[],seenColleagues=new Set();
    for(const group of responsibilityRows.children){
     const chosen=[...group.querySelectorAll('input[name="responsibility_course"]:checked')];
@@ -532,11 +537,14 @@ const NextDoWorkspace=(()=>{
     manager_id:manager.value?Number(manager.value):null,due_at:due.value?new Date(due.value).toISOString():null,
     course_ids:scope.value==='cds'?courseBox.selected():[],member_ids:memberBox.selected(),responsibilities:assignments,collaborator_responsibilities:scope.value==='independent'?[]:collabAssignments};
    if(!data.title)return msg('Titolo obbligatorio',true);
+   saving=true;save.disabled=true;cancel.disabled=true;back.setAttribute('data-nextdo-saving','');
    try{
     const r=await api('/projects'+(p?'/'+p.id:''),{method:p?'PUT':'POST',body:JSON.stringify(data)});
     if(!p)S.selectedProject=r.id;
-    back.remove();await refresh();render();
-   }catch(error){msg(error.message,true)}
+   }catch(error){msg(error.message,true);return}
+   finally{saving=false;save.disabled=false;cancel.disabled=false;back.removeAttribute('data-nextdo-saving')}
+   back.remove();
+   try{await refresh();render()}catch(error){msg('Progetto salvato. Aggiornamento della vista non riuscito: '+error.message,true)}
   });
   box.append(f);
  }
@@ -544,13 +552,19 @@ const NextDoWorkspace=(()=>{
   const {box,back}=modal('Colleghi assegnati — '+c.code);
   const selected=S.courseAssignees.filter(x=>x.course_id===c.id).map(x=>x.user_id);
   const checklist=checkboxes('Seleziona uno o più colleghi',S.users.filter(x=>x.active).map(x=>[x.id,x.display_name]),selected);
-  box.append(node('p','sub','I colleghi selezionati potranno vedere e gestire le attività di questo Corso di Studio.'),checklist.outer,
-   el('div',{class:'actions'},[opt('Annulla',()=>back.remove()),opt('Salva assegnazioni',async()=>{
-    try{
-     await api('/courses/'+c.id+'/assignees',{method:'PUT',body:JSON.stringify({user_ids:checklist.selected()})});
-     const result=await api('/course-assignees');S.courseAssignees=result;back.remove();render();msg('Assegnazioni aggiornate');
-    }catch(error){msg(error.message,true)}
-   },'primary')]));
+  const cancel=opt('Annulla',()=>{if(nextDoCanDismissModal(back))back.remove()});
+  let saving=false;
+  const save=opt('Salva assegnazioni',async()=>{
+   if(saving)return;
+   saving=true;save.disabled=true;cancel.disabled=true;back.setAttribute('data-nextdo-saving','');
+   try{await api('/courses/'+c.id+'/assignees',{method:'PUT',body:JSON.stringify({user_ids:checklist.selected()})})}
+   catch(error){msg(error.message,true);return}
+   finally{saving=false;save.disabled=false;cancel.disabled=false;back.removeAttribute('data-nextdo-saving')}
+   back.remove();
+   try{S.courseAssignees=await api('/course-assignees');render();msg('Assegnazioni aggiornate')}
+   catch(error){msg('Assegnazioni salvate. Aggiornamento della vista non riuscito: '+error.message,true)}
+  },'primary');
+  box.append(node('p','sub','I colleghi selezionati potranno vedere e gestire le attività di questo Corso di Studio.'),checklist.outer,el('div',{class:'actions'},[cancel,save]));
  }
 
  function courseCollaboratorForm(c){
@@ -558,14 +572,20 @@ const NextDoWorkspace=(()=>{
   const selected=S.courseCollaborators.filter(x=>x.course_id===c.id).map(x=>x.collaborator_id);
   const checklist=checkboxes('Collaboratori associati al CdS',
    S.collaborators.filter(x=>x.active).map(x=>[x.id,x.display_name+(x.linked_user_id?' (NextDo attivo)':' (solo Lists)')]),selected);
-  box.append(node('p','sub','L’associazione è stabile finché non la modifichi. Non assegna un account NextDo e non modifica automaticamente i permessi SharePoint.'),checklist.outer,
-   btn('Salva associazioni',async()=>{
-    try{
-     await api('/courses/'+c.id+'/collaborators',{method:'PUT',
-      body:JSON.stringify({collaborator_ids:checklist.selected()})});
-     back.remove();await refresh();render();msg('Collaboratori associati al CdS');
-    }catch(e){msg(e.message,true)}
-   },'primary'));
+  const cancel=opt('Annulla',()=>{if(nextDoCanDismissModal(back))back.remove()});
+  let saving=false;
+  const save=btn('Salva associazioni',async()=>{
+   if(saving)return;
+   saving=true;save.disabled=true;cancel.disabled=true;back.setAttribute('data-nextdo-saving','');
+   try{await api('/courses/'+c.id+'/collaborators',{method:'PUT',
+    body:JSON.stringify({collaborator_ids:checklist.selected()})})}
+   catch(e){msg(e.message,true);return}
+   finally{saving=false;save.disabled=false;cancel.disabled=false;back.removeAttribute('data-nextdo-saving')}
+   back.remove();
+   try{await refresh();render();msg('Collaboratori associati al CdS')}
+   catch(e){msg('Associazioni salvate. Aggiornamento della vista non riuscito: '+e.message,true)}
+  },'primary');
+  box.append(node('p','sub','L’associazione è stabile finché non la modifichi. Non assegna un account NextDo e non modifica automaticamente i permessi SharePoint.'),checklist.outer,el('div',{class:'actions'},[cancel,save]));
  }
  function courseAdminButton(c){
   if(S.me.role!=='admin')return null;

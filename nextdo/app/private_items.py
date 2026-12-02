@@ -35,7 +35,7 @@ def checked(b,allow_undated_done=False):
  title=b.get("title");description=b.get("description","");kind=b.get("kind","task")
  due=b.get("due_at") or None;status=b.get("status","todo");priority=b.get("priority","normal")
  if not isinstance(title,str) or not title.strip() or len(title)>250 or not isinstance(description,str) or len(description)>20000:fail("Titolo o descrizione non validi")
- if kind not in ("task","deadline","appointment") or status not in ("review","todo","done") or priority not in ("low","normal","high","urgent"):fail("Valori non validi")
+ if kind not in ("task","deadline","appointment","note") or status not in ("review","todo","done") or priority not in ("low","normal","high","urgent"):fail("Valori non validi")
  if due is not None:
   if not isinstance(due,str) or len(due)>25:fail("Data non valida")
   try:
@@ -46,6 +46,7 @@ def checked(b,allow_undated_done=False):
   except ValueError:fail("Data non valida")
  if kind in ("appointment","deadline") and not due and status!="review" and not (status=="done" and allow_undated_done):fail("Inserire una data")
  recurrence=b.get("recurrence","none")
+ if kind=="note" and (due is not None or status!="todo" or priority!="normal" or recurrence!="none"):fail("Una nota libera non ha date, stato di completamento o promemoria")
  if recurrence not in ("none","daily","weekly","monthly","yearly"):fail("Ripetizione non valida")
  if recurrence!="none" and (kind!="task" or not due):fail("La ripetizione richiede un'attività con data")
  return title.strip(),description,kind,due,status,priority,recurrence
@@ -78,6 +79,7 @@ def update(c,uid,i,b):
  old=c.execute("SELECT * FROM private_items WHERE owner_id=? AND id=?",(uid,i)).fetchone()
  if not old:fail("Elemento non trovato",404)
  merged={**dict(old),**b}
+ if (old["kind"]=="note")!=(merged["kind"]=="note"):fail("Creare una nota o un impegno separato")
  if merged["kind"]!="task" or not merged.get("due_at"):
   if "recurrence" not in b:merged["recurrence"]="none"
  vals=list(checked(merged,allow_undated_done=old['status'] in ('review','done') and old['due_at'] is None))

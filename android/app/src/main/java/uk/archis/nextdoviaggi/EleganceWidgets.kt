@@ -135,7 +135,7 @@ internal fun EleganceTimeline(t:TripPackage,open:(String)->Unit){
 internal data class EleganceCalendarItem(val day:String,val title:String,val kind:String,val review:Boolean,val open:()->Unit)
 
 @Composable
-internal fun EleganceCalendar(items:List<EleganceCalendarItem>,today:LocalDate=LocalDate.now(),enabled:Boolean=true){
+internal fun EleganceCalendar(items:List<EleganceCalendarItem>,today:LocalDate=LocalDate.now(),enabled:Boolean=true,onCreate:((String,String)->Unit)?=null,personal:Boolean=false){
     val scheme=MaterialTheme.colorScheme
     var month by remember(today){mutableStateOf(today.withDayOfMonth(1))}
     var selected by remember(today){mutableStateOf(today)}
@@ -170,6 +170,11 @@ internal fun EleganceCalendar(items:List<EleganceCalendarItem>,today:LocalDate=L
             Text("Appuntamenti · Scadenze/attività · Da verificare",fontSize=10.sp,color=scheme.onSurfaceVariant)
             HorizontalDivider()
             Text(ItalianDateTime.date(selected),fontWeight=FontWeight.SemiBold)
+            if(onCreate!=null){
+                TextButton(onClick={onCreate(if(personal)"deadline" else "task",selected.toString())},enabled=enabled,modifier=Modifier.fillMaxWidth()){Text(if(personal)"+ Nuova scadenza" else "+ Nuova scadenza / attività")}
+                TextButton(onClick={onCreate("appointment",selected.toString())},enabled=enabled,modifier=Modifier.fillMaxWidth()){Text("+ Nuovo appuntamento")}
+                if(personal)TextButton(onClick={onCreate("task",selected.toString())},enabled=enabled,modifier=Modifier.fillMaxWidth()){Text("+ Nuova attività o promemoria")}
+            }
             val rows=byDate[selected.toString()].orEmpty()
             if(rows.isEmpty())Text("Nessun impegno aperto.",fontSize=12.sp,color=scheme.onSurfaceVariant)
             rows.forEach{item->TextButton(onClick=item.open,enabled=enabled,modifier=Modifier.fillMaxWidth()){Text(item.title)}}

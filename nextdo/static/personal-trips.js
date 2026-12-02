@@ -2,7 +2,10 @@
 const NextDoPersonal=(()=>{
  let generation=0,timer=null,keepAliveTimer=null,main=null,trip=null,selected='',tab='panoramica',busy=false,section='home',templates=[],focusBooking='',unlocked=false,lastActivity=0;
  const path='/personal';
+ const kinds=[['task','Attività e promemoria','note'],['deadline','Scadenze','bell'],['appointment','Appuntamenti','calendar'],['note','Note personali','note']];
  let personalCalendarState=null,activeCreate=null,pendingCreate=null;
+ const dayNoteDrafts=new Map();
+ function canLeave(){if(busy){msg('Operazione in corso.',true);return false}if(!dayNoteDrafts.size)return true;if(!confirm('Ci sono note della giornata non salvate. Abbandonarle?'))return false;dayNoteDrafts.clear();return true}
  let pendingReminderLink=new URLSearchParams(location.search).get('nextdo')==='reminders';
  const clone=x=>JSON.parse(JSON.stringify(x));
  const uid=()=>crypto.getRandomValues(new Uint32Array(2)).join('-');
@@ -44,13 +47,13 @@ const NextDoPersonal=(()=>{
   }catch{}
  });
  function suspend(){
-  personalCalendarState=null;activeCreate=null;pendingCreate=null;
+  personalCalendarState=null;activeCreate=null;pendingCreate=null;dayNoteDrafts.clear();
   geoKey='';generation++;trip=null;selected='';section='home';templates=[];focusBooking='';busy=false;
   document.querySelectorAll('[data-personal-modal]').forEach(x=>x.remove());
   if(main?.isConnected)main.querySelector('#personal-content')?.replaceChildren();
  }
  async function lock(){
-  personalCalendarState=null;activeCreate=null;pendingCreate=null;
+  personalCalendarState=null;activeCreate=null;pendingCreate=null;dayNoteDrafts.clear();
   geoKey='';generation++;unlocked=false;clearTimeout(timer);clearTimeout(keepAliveTimer);timer=null;keepAliveTimer=null;
   trip=null;selected='';section='home';templates=[];focusBooking='';busy=false;
   document.querySelectorAll('[data-personal-modal]').forEach(x=>x.remove());
@@ -61,13 +64,91 @@ const NextDoPersonal=(()=>{
   activeCreate=null;main=m;const token=++generation;let root=main.querySelector('#personal-content');if(!root){root=el('div',{id:'personal-content'});main.append(root)}root.replaceChildren(paragraph('Caricamento…'));
   try{
    const status=await api(path+'/status');if(token!==generation||!root.isConnected)return;
-   if(!status.unlocked){unlocked=false;clearTimeout(timer);clearTimeout(keepAliveTimer);timer=null;keepAliveTimer=null;trip=null;section='home';root.classList.remove('travel-shell','personal-hub-shell');const pin=input('pin','4–12 cifre','','password');pin.setAttribute('inputmode','numeric');pin.maxLength=12;pin.minLength=4;pin.pattern='[0-9]{4,12}';pin.required=true;pin.autocomplete=status.configured?'current-password':'new-password';const confirmPin=input('confirm','Conferma PIN','','password');confirmPin.setAttribute('inputmode','numeric');confirmPin.maxLength=12;confirmPin.minLength=4;confirmPin.pattern='[0-9]{4,12}';confirmPin.required=!status.configured;confirmPin.autocomplete='new-password';
+   if(!status.unlocked){dayNoteDrafts.clear();unlocked=false;clearTimeout(timer);clearTimeout(keepAliveTimer);timer=null;keepAliveTimer=null;trip=null;section='home';root.classList.remove('travel-shell','personal-hub-shell');const pin=input('pin','4–12 cifre','','password');pin.setAttribute('inputmode','numeric');pin.maxLength=12;pin.minLength=4;pin.pattern='[0-9]{4,12}';pin.required=true;pin.autocomplete=status.configured?'current-password':'new-password';const confirmPin=input('confirm','Conferma PIN','','password');confirmPin.setAttribute('inputmode','numeric');confirmPin.maxLength=12;confirmPin.minLength=4;confirmPin.pattern='[0-9]{4,12}';confirmPin.required=!status.configured;confirmPin.autocomplete='new-password';
     const f=el('form',{},[paragraph(status.configured?'Inserisci il PIN personale per accedere.':'Crea un PIN personale da 4 a 12 cifre. Potrai modificarlo in Sicurezza e accesso.'),field('PIN (4–12 cifre)',pin),...(status.configured?[]:[field('Conferma PIN',confirmPin)]),el('button',{class:'btn primary',type:'submit',text:status.configured?'Sblocca':'Imposta PIN'})]);
     f.addEventListener('submit',async e=>{e.preventDefault();try{await api(path+'/unlock',{method:'POST',body:JSON.stringify({pin:pin.value,confirm:confirmPin.value})});if(token===generation)render(main)}catch(e){report(e)}});root.replaceChildren(card('Area personale protetta',f));return;
    }
    unlocked=true;if(pendingReminderLink){section='task';pendingReminderLink=false}resetTimer();await overview(root,token);
   }catch(e){if(token===generation)root.replaceChildren(paragraph(e.message))}
  }
+  function editItem(kind,item={},options={}){
+   const token=generation;
+   if(!unlocked||busy||S.view!=='personal')return;
+   const isNote=kind==='note';
+   const createLabels={task:'Nuova attività o promemoria',deadline:'Nuova scadenza personale',appointment:'Nuovo appuntamento personale',note:'Nuova nota personale'};
+   const {box,back}=modal(item.id?(isNote?'Modifica nota personale':'Modifica impegno'):createLabels[kind]);back.setAttribute('data-personal-modal','');
+   const title=input('title','Titolo',item.title||''),desc=el('textarea',{class:'field',rows:'5',value:item.description||''});title.maxLength=250;
+   const day=input('date','',String(item.due_at||'').slice(0,10),'date'),clock=input('time','',String(item.due_at||'').slice(11,16),'time');
+   const initialDay=day.value,initialClock=clock.value;
+   const type=select('kind',kinds.filter(([k])=>isNote?k==='note':k!=='note').map(([k,l])=>[k,l]),item.kind||kind);
+   const status=select('status',[['review','Da verificare'],['todo',item.status==='review'?'Conferma · Da fare':'Da fare'],['done',item.status==='review'?'Conferma e completa':'Completato']],item.status||'todo');
+   const priority=select('priority',[['low','Bassa'],['normal','Normale'],['high','Alta'],['urgent','Urgente']],item.priority||'normal');
+   const repeat=select('recurrence',[['none','Mai'],['daily','Ogni giorno'],['weekly','Ogni settimana'],['monthly','Ogni mese'],['yearly','Ogni anno']],item.recurrence||'none');
+   const commit=btn('Salva',async()=>{if(busy||token!==generation)return;if(!title.value.trim()){msg('Inserisci il titolo',true);title.focus();return}if(item.status==='review'&&status.value==='done'&&!confirm('Confermare e completare questo impegno?'))return;busy=true;try{
+    const due=isNote?null:item.id&&day.value===initialDay&&clock.value===initialClock?(item.due_at??null):day.value?(day.value+(clock.value?'T'+clock.value+':00':'')):null;
+    if(clock.value&&!day.value)throw Error('Inserisci anche la data');
+    await api(path+'/items'+(item.id?'/'+item.id:''),{method:'POST',body:JSON.stringify({title:title.value,description:desc.value,kind:type.value,due_at:due,status:status.value,priority:priority.value,recurrence:type.value==='task'&&due?repeat.value:'none',expected_due:item.due_at??null})});
+    back.remove();if(token===generation){if(!options.stay)section=type.value;if(section!=='trips')render(main);else msg('Impegno salvato')}
+   }catch(e){if(token===generation)report(e)}finally{busy=false}},'primary');
+   const advanced=el('details',{class:'personal-appearance-details',...(item.id?{open:''}:{})},[node('summary','','Impostazioni avanzate'),field('Tipo',type),field('Ripetizione (solo attività con data)',repeat),field('Stato',status),field('Priorità',priority),field('Descrizione / email originale',desc)]);
+   box.append(field('Titolo',title),...(isNote?[field('Testo della nota',desc)]:[field('Data',day),field('Ora (facoltativa)',clock),advanced]),toolbar(commit,btn('Annulla',()=>{if(nextDoCanDismissModal(back))back.remove()},'small')));
+   if(!isNote&&item.id&&item.status!=='done')box.append(btn('Riprogramma',()=>{if(nextDoCanDismissModal(back)){back.remove();rescheduleItem(item)}},'small'));
+   if(item.id){
+    const endpoint=path+'/items/'+item.id+'/attachments';
+    const panel=el('section',{class:'card personal-attachments'},[node('h3','','Allegati')]);
+    const contents=el('div',{'aria-live':'polite'},[paragraph('Caricamento…')]);
+    panel.append(contents);
+    box.append(panel);
+    const active=()=>token===generation&&back.isConnected;
+    const size=bytes=>new Intl.NumberFormat('it-IT',{maximumFractionDigits:1}).format(bytes/1024)+' KB';
+    const link=(url,label,preview=false)=>el('a',{class:'btn small',href:'api'+url,text:label,
+     ...(preview?{target:'_blank',rel:'noopener noreferrer'}:{download:''})});
+    async function change(url,method,body){
+     if(busy||!active())return;
+     busy=true;
+     try{await api(url,{method,body});await read()}catch(e){if(active())report(e)}
+     finally{busy=false}
+    }
+    async function read(){
+     try{
+      const data=await api(endpoint);
+      if(!active())return;
+      const picker=el('input',{type:'file',accept:data.accept,class:'field'});
+      const rows=data.items.map(a=>{
+       const url=endpoint+'/'+a.id;
+       return el('div',{class:'personal-attachment-row'},[
+        node('strong','',a.name),paragraph(size(a.size)),
+        toolbar(...(a.mime==='application/pdf'?[link(url,'Apri PDF',true)]:[]),link(url+'?download=true','Scarica'),
+         btn('Elimina allegato',()=>{if(confirm('Eliminare '+a.name+'?'))change(url,'DELETE')},'small'))
+       ]);
+      });
+      contents.replaceChildren(paragraph(size(data.used)+' di '+size(data.limit)+' utilizzati nell’Area Personale'),
+       field('Scegli un file',picker),toolbar(btn('Carica allegato',()=>{
+        const file=picker.files[0];if(!file)return;
+        if(file.size>data.file_limit){report(Error('Allegato oltre 5 MB'));return}
+        const form=new FormData();form.append('file',file);
+        change(endpoint,'POST',form);
+       },'primary'),...(rows.length?[link(endpoint+'/export','Esporta allegati ZIP')]:[])),...rows);
+     }catch(e){if(active())contents.replaceChildren(paragraph(e.message),btn('Riprova',read,'small'))}
+    }
+    read();
+   }
+   if(item.id&&item.kind==='task'&&item.status!=='done'){
+    const postpone=async minutes=>{if(busy||token!==generation)return;busy=true;try{await api(path+'/items/'+item.id+'/snooze',{method:'POST',body:JSON.stringify({minutes})});back.remove();if(token===generation&&section!=='trips')render(main)}catch(e){report(e)}finally{busy=false}};
+    box.append(card('Rinvia promemoria',paragraph(item.snoozed_until?'Rinviato fino al '+fmt(item.snoozed_until):'Non cambia la data originaria.'),toolbar(...[[10,'10 min'],[30,'30 min'],[60,'1 ora'],[1440,'24 ore'],[0,'Annulla rinvio']].map(([n,l])=>btn(l,()=>postpone(n),'small')))));
+   }
+   if(item.status==='review')box.append(toolbar(btn('Conferma',()=>{status.value='todo';commit.click()},'small'),btn('Conferma e completa',()=>{status.value='done';commit.click()},'primary')));
+   if(item.id)box.append(btn('Sposta in Professionale',async()=>{if(busy||!confirm('Spostare nell’area Professionale? Titolo e descrizione saranno gestiti come dati professionali.'))return;busy=true;try{await api(path+'/transfers',{method:'POST',body:JSON.stringify({action:'to_work',id:item.id,confirm:true})});back.remove();if(token===generation&&section!=='trips')render(main)}catch(e){report(e)}finally{busy=false}},'small'));
+   if(item.id)box.append(btn('Elimina',async()=>{if(busy||!confirm('Eliminare questo impegno personale?'))return;busy=true;try{await api(path+'/items/'+item.id,{method:'DELETE'});back.remove();if(token===generation&&section!=='trips')render(main)}catch(e){report(e)}finally{busy=false}},'small'));
+  }
+  function rescheduleItem(item,day=''){
+   const token=generation;
+   if(busy||token!==generation||!unlocked||item.status==='done'||item.kind==='note')return;
+   quickReschedule(item,day,true,async due=>{
+    if(busy||token!==generation||!unlocked)throw Error('Area personale non disponibile');
+    busy=true;try{await api(path+'/items/'+item.id+'/reschedule',{method:'POST',body:JSON.stringify({due_at:due,expected_due:item.due_at??null})})}finally{busy=false}
+   },async()=>{if(token===generation&&section!=='trips')await render(main)},report);
+  }
  async function overview(root,token){
   const list=await api(path+'/trips');if(token!==generation||!root.isConnected)return;
   if(section==='trips'){const catalog=await api(path+'/booking-templates');if(token!==generation||!root.isConnected)return;templates=catalog;travelOverview(root,token,list);return}
@@ -78,7 +159,7 @@ const NextDoPersonal=(()=>{
   const openTrips=()=>{section='trips';render(main)};
   let items=null;try{items=(await api(path+'/items')).items}catch(e){if(token===generation)msg('Agenda personale non disponibile',true)}
   if(token!==generation||!root.isConnected)return;
-  const kinds=[['task','Attività e promemoria','note'],['deadline','Scadenze','bell'],['appointment','Appuntamenti','calendar']];
+
   const hubCard=(title,subtitle,icon,action)=>{const head=el('div',{class:'personal-hub-card-head'},[
    el('span',{class:'personal-hub-icon'},[ico(icon)]),
    el('div',{class:'personal-hub-copy'},[node('h2','',title),node('p','sub',subtitle)]),
@@ -88,7 +169,7 @@ const NextDoPersonal=(()=>{
    return item;
   };
   const grid=el('div',{class:'personal-hub-grid'},[
-   ...kinds.map(([key,label,icon])=>{const subset=items?.filter(x=>x.kind===key&&x.status!=='done');return hubCard(label,subset?subset.length+' aperte · '+subset.filter(x=>x.status==='review').length+' da verificare':'Agenda non disponibile',icon,()=>{section=key;render(main)})}),
+   ...kinds.map(([key,label,icon])=>{const subset=items?.filter(x=>x.kind===key&&x.status!=='done');return hubCard(label,subset?(key==='note'?subset.length+' note':subset.length+' aperte · '+subset.filter(x=>x.status==='review').length+' da verificare'):'Agenda non disponibile',icon,()=>{section=key;render(main)})}),
    hubCard('Viaggi','Itinerari, prenotazioni, PDF, guide e Diario di bordo','plane',openTrips)
   ]);
   const lockAction=el('div',{class:'personal-hub-toolbar'},[btn('Blocca',async()=>{await lock();render(main)},'small')]);
@@ -177,72 +258,6 @@ const NextDoPersonal=(()=>{
   },'small'));
   const securitySettings=el('details',{class:'personal-appearance-details'},[node('summary','','Sicurezza e accesso'),securityPanel]);
   const agenda=el('section',{class:'personal-agenda'});
-  function editItem(kind,item={},options={}){
-   const createLabels={task:'Nuova attività o promemoria',deadline:'Nuova scadenza personale',appointment:'Nuovo appuntamento personale'};
-   const {box,back}=modal(item.id?'Modifica impegno':createLabels[kind]);back.setAttribute('data-personal-modal','');
-   const title=input('title','Titolo',item.title||''),desc=el('textarea',{class:'field',rows:'5',value:item.description||''});
-   const day=input('date','',String(item.due_at||'').slice(0,10),'date'),clock=input('time','',String(item.due_at||'').slice(11,16),'time');
-   const type=select('kind',kinds.map(([k,l])=>[k,l]),item.kind||kind);
-   const status=select('status',[['review','Da verificare'],['todo',item.status==='review'?'Conferma · Da fare':'Da fare'],['done',item.status==='review'?'Conferma e completa':'Completato']],item.status||'todo');
-   const priority=select('priority',[['low','Bassa'],['normal','Normale'],['high','Alta'],['urgent','Urgente']],item.priority||'normal');
-   const repeat=select('recurrence',[['none','Mai'],['daily','Ogni giorno'],['weekly','Ogni settimana'],['monthly','Ogni mese'],['yearly','Ogni anno']],item.recurrence||'none');
-   const commit=btn('Salva',async()=>{if(busy||token!==generation)return;if(item.status==='review'&&status.value==='done'&&!confirm('Confermare e completare questo impegno?'))return;busy=true;try{
-    const due=day.value?(day.value+(clock.value?'T'+clock.value+':00':'')):null;
-    if(clock.value&&!day.value)throw Error('Inserisci anche la data');
-    await api(path+'/items'+(item.id?'/'+item.id:''),{method:'POST',body:JSON.stringify({title:title.value,description:desc.value,kind:type.value,due_at:due,status:status.value,priority:priority.value,recurrence:type.value==='task'&&due?repeat.value:'none',expected_due:item.due_at??null})});
-    back.remove();if(token===generation){if(!options.stay)section=type.value;render(main)}
-   }catch(e){if(token===generation)report(e)}finally{busy=false}},'primary');
-   const advanced=el('details',{class:'personal-appearance-details',...(item.id?{open:''}:{})},[node('summary','','Impostazioni avanzate'),field('Tipo',type),field('Ripetizione (solo attività con data)',repeat),field('Stato',status),field('Priorità',priority),field('Descrizione / email originale',desc)]);
-   box.append(field('Titolo',title),field('Data',day),field('Ora (facoltativa)',clock),advanced,toolbar(commit,btn('Annulla',()=>back.remove(),'small')));
-   if(item.id&&item.status!=='done')box.append(btn('Riprogramma',()=>{if(nextDoCanDismissModal(back)){back.remove();rescheduleItem(item)}},'small'));
-   if(item.id){
-    const endpoint=path+'/items/'+item.id+'/attachments';
-    const panel=el('section',{class:'card personal-attachments'},[node('h3','','Allegati')]);
-    const contents=el('div',{'aria-live':'polite'},[paragraph('Caricamento…')]);
-    panel.append(contents);
-    box.append(panel);
-    const active=()=>token===generation&&back.isConnected;
-    const size=bytes=>new Intl.NumberFormat('it-IT',{maximumFractionDigits:1}).format(bytes/1024)+' KB';
-    const link=(url,label,preview=false)=>el('a',{class:'btn small',href:'api'+url,text:label,
-     ...(preview?{target:'_blank',rel:'noopener noreferrer'}:{download:''})});
-    async function change(url,method,body){
-     if(busy||!active())return;
-     busy=true;
-     try{await api(url,{method,body});await read()}catch(e){if(active())report(e)}
-     finally{busy=false}
-    }
-    async function read(){
-     try{
-      const data=await api(endpoint);
-      if(!active())return;
-      const picker=el('input',{type:'file',accept:data.accept,class:'field'});
-      const rows=data.items.map(a=>{
-       const url=endpoint+'/'+a.id;
-       return el('div',{class:'personal-attachment-row'},[
-        node('strong','',a.name),paragraph(size(a.size)),
-        toolbar(...(a.mime==='application/pdf'?[link(url,'Apri PDF',true)]:[]),link(url+'?download=true','Scarica'),
-         btn('Elimina allegato',()=>{if(confirm('Eliminare '+a.name+'?'))change(url,'DELETE')},'small'))
-       ]);
-      });
-      contents.replaceChildren(paragraph(size(data.used)+' di '+size(data.limit)+' utilizzati nell’Area Personale'),
-       field('Scegli un file',picker),toolbar(btn('Carica allegato',()=>{
-        const file=picker.files[0];if(!file)return;
-        if(file.size>data.file_limit){report(Error('Allegato oltre 5 MB'));return}
-        const form=new FormData();form.append('file',file);
-        change(endpoint,'POST',form);
-       },'primary'),...(rows.length?[link(endpoint+'/export','Esporta allegati ZIP')]:[])),...rows);
-     }catch(e){if(active())contents.replaceChildren(paragraph(e.message),btn('Riprova',read,'small'))}
-    }
-    read();
-   }
-   if(item.id&&item.kind==='task'&&item.status!=='done'){
-    const postpone=async minutes=>{if(busy||token!==generation)return;busy=true;try{await api(path+'/items/'+item.id+'/snooze',{method:'POST',body:JSON.stringify({minutes})});back.remove();if(token===generation)render(main)}catch(e){report(e)}finally{busy=false}};
-    box.append(card('Rinvia promemoria',paragraph(item.snoozed_until?'Rinviato fino al '+fmt(item.snoozed_until):'Non cambia la data originaria.'),toolbar(...[[10,'10 min'],[30,'30 min'],[60,'1 ora'],[1440,'24 ore'],[0,'Annulla rinvio']].map(([n,l])=>btn(l,()=>postpone(n),'small')))));
-   }
-   if(item.status==='review')box.append(toolbar(btn('Conferma',()=>{status.value='todo';commit.click()},'small'),btn('Conferma e completa',()=>{status.value='done';commit.click()},'primary')));
-   if(item.id)box.append(btn('Sposta in Professionale',async()=>{if(busy||!confirm('Spostare nell’area Professionale? Titolo e descrizione saranno gestiti come dati professionali.'))return;busy=true;try{await api(path+'/transfers',{method:'POST',body:JSON.stringify({action:'to_work',id:item.id,confirm:true})});back.remove();if(token===generation)render(main)}catch(e){report(e)}finally{busy=false}},'small'));
-   if(item.id)box.append(btn('Elimina',async()=>{if(busy||!confirm('Eliminare questo impegno personale?'))return;busy=true;try{await api(path+'/items/'+item.id,{method:'DELETE'});back.remove();if(token===generation)render(main)}catch(e){report(e)}finally{busy=false}},'small'));
-  }
   async function transfers(){
    const {box,back}=modal('Sposta impegni · riclassifica email');back.setAttribute('data-personal-modal','');
    const out=el('div');box.append(paragraph('Solo elementi individuali compatibili. Le email vengono spostate insieme a tutte le attività collegate. Invii e copie già esportate non si possono ritirare.'),out);
@@ -264,18 +279,11 @@ const NextDoPersonal=(()=>{
     busy=true;try{const data=new FormData();data.append('file',file.files[0]);data.append('confirm',confirmation.value);await api('/backup/import',{method:'POST',body:data});location.reload()}catch(e){report(e)}finally{busy=false}
    },'small'));
   }
-  function rescheduleItem(item,day=''){
-   if(busy||token!==generation||!unlocked||item.status==='done')return;
-   quickReschedule(item,day,true,async due=>{
-    if(busy||token!==generation||!unlocked)throw Error('Area personale non disponibile');
-    busy=true;try{await api(path+'/items/'+item.id+'/reschedule',{method:'POST',body:JSON.stringify({due_at:due,expected_due:item.due_at??null})})}finally{busy=false}
-   },async()=>{if(token===generation)await render(main)},report);
-  }
   function personalCalendar(){
    if(!personalCalendarState){personalCalendarState=calendarState();personalCalendarState.status='open'}
    const panel=el('section',{class:'interactive-calendar personal-interactive-calendar'});
    interactiveCalendar(panel,personalCalendarState,{
-    items:items||[],personal:true,kinds:[['deadline','Nuova scadenza personale'],['appointment','Nuovo appuntamento personale'],['task','Nuova attività o promemoria']],
+    items:(items||[]).filter(x=>x.kind!=='note'),personal:true,kinds:[['deadline','Nuova scadenza personale'],['appointment','Nuovo appuntamento personale'],['task','Nuova attività o promemoria']],
     day:x=>String(x.due_at||'').slice(0,10),create:(kind,day)=>editItem(kind,{due_at:day},{stay:true}),edit:x=>editItem(x.kind,x,{stay:true}),
     canMove:x=>x.status!=='done',move:rescheduleItem
    });
@@ -288,12 +296,13 @@ const NextDoPersonal=(()=>{
    if(items===null)agenda.append(paragraph('Agenda non disponibile. Riprova.'));
    else{
     const rows=items.filter(x=>x.kind===section);
-    const search=input('personal-search','Cerca impegni','','search');
+    const search=input('personal-search',section==='note'?'Cerca note':'Cerca impegni','','search');
     search.setAttribute('aria-label','Cerca impegni');
     const status=select('personal-status',[['open','Aperti'],['review','Da verificare'],['done','Completati'],['all','Tutti']],'open');
     status.setAttribute('aria-label','Filtra gli impegni per stato');
     const results=el('div',{class:'personal-agenda-results'});
     const normalize=value=>String(value||'').normalize('NFD').replace(/\p{M}/gu,'').toLocaleLowerCase('it');
+    let resultPage=1;const pageSize=50;
     function showItems(){
      const q=normalize(search.value.trim());
      const matches=rows.filter(x=>
@@ -302,33 +311,37 @@ const NextDoPersonal=(()=>{
      );
      results.replaceChildren();
      if(!matches.length)results.append(paragraph('Nessun impegno corrispondente.'));
-     for(const x of matches){
+     const pageCount=Math.max(1,Math.ceil(matches.length/pageSize));resultPage=Math.min(Math.max(1,resultPage),pageCount);
+     for(const x of matches.slice((resultPage-1)*pageSize,resultPage*pageSize)){
       const statusLabel={review:'Da verificare',todo:'Da fare',done:'Completato'}[x.status];
       results.append(el('div',{class:'personal-agenda-row'},[el('button',{class:'personal-item-row',type:'button',onclick:()=>editItem(x.kind,x)},[
-       el('div',{},[node('strong','',x.title),node('p','sub',[x.due_at?fmt(x.due_at):'Senza data',statusLabel,x.recurrence&&x.recurrence!=='none'?'Ricorrente':'',x.snoozed_until?'Rinviato: '+fmt(x.snoozed_until):'',x.priority==='urgent'?'Urgente':''].filter(Boolean).join(' · '))]),ico('chevron')]),...(x.status!=='done'?[btn('Riprogramma',()=>rescheduleItem(x),'small')]:[])]));
+       el('div',{},[node('strong','',x.title),node('p','sub',x.kind==='note'?(x.description||'Nota libera').slice(0,160):[x.due_at?fmt(x.due_at):'Senza data',statusLabel,x.recurrence&&x.recurrence!=='none'?'Ricorrente':'',x.snoozed_until?'Rinviato: '+fmt(x.snoozed_until):'',x.priority==='urgent'?'Urgente':''].filter(Boolean).join(' · '))]),ico('chevron')]),...(x.kind!=='note'&&x.status!=='done'?[btn('Riprogramma',()=>rescheduleItem(x),'small')]:[])]));
      }
+     if(pageCount>1){const prev=btn('← Precedente',()=>{resultPage--;showItems()},'small'),next=btn('Successiva →',()=>{resultPage++;showItems()},'small');prev.disabled=resultPage===1;next.disabled=resultPage===pageCount;results.append(toolbar(prev,paragraph('Pagina '+resultPage+' di '+pageCount+' · '+matches.length+' elementi'),next))}
     }
-    search.addEventListener('input',showItems);
-    status.addEventListener('change',showItems);
-    agenda.append(toolbar(search,status),results);
+    search.addEventListener('input',()=>{resultPage=1;showItems()});
+    status.addEventListener('change',()=>{resultPage=1;showItems()});
+    agenda.append(section==='note'?toolbar(search):toolbar(search,status),results);
     showItems();
    }
    shell.append(hero,agenda);
   }else{
    const today=localDay(new Date());
    const activeTrips=list.filter(t=>t.start&&t.end&&t.start<=today&&t.end>=today);
+    const upcomingTrip=list.filter(t=>t.start&&t.start>today).sort((a,b)=>a.start.localeCompare(b.start))[0];
    const actions=toolbar(
     btn('Nuova scadenza personale',()=>editItem('deadline'),'primary'),
     btn('Nuovo appuntamento personale',()=>editItem('appointment')),
     btn('Nuova attività o promemoria',()=>editItem('task')),
-    ...(activeTrips.length===1?[btn('Apri viaggio in corso',()=>load(activeTrips[0].id))]:[])
+    btn('Nuova nota personale',()=>editItem('note')),
+    ...(activeTrips.length===1?[btn('Apri viaggio in corso',()=>load(activeTrips[0].id))]:!activeTrips.length&&upcomingTrip?[btn('Apri prossimo viaggio',()=>load(upcomingTrip.id))]:[])
    );
    shell.append(actions,hero,grid);
    if(items){
     shell.append(personalCalendar());
-    const alerts=items.filter(x=>x.status!=='done'&&(x.status==='review'||x.priority==='urgent'||(x.due_at&&x.due_at.slice(0,10)<=today)));
+    const alerts=items.filter(x=>x.kind!=='note'&&x.status!=='done'&&(x.status==='review'||x.priority==='urgent'||(x.due_at&&x.due_at.slice(0,10)<=today)));
     if(alerts.length)shell.append(el('section',{class:'personal-agenda'},[node('h2','','Promemoria'),paragraph(alerts.length+' impegni da verificare, urgenti o in scadenza'),...alerts.slice(0,5).map(x=>el('button',{class:'personal-item-row',type:'button',onclick:()=>editItem(x.kind,x)},[node('strong','',x.title),ico('chevron')]))]));
-    const upcoming=items.filter(x=>x.status!=='done'&&(x.status==='review'||x.due_at)).slice(0,5);
+    const upcoming=items.filter(x=>x.kind!=='note'&&x.status!=='done'&&(x.status==='review'||x.due_at)).slice(0,5);
     if(upcoming.length){agenda.append(node('h2','','I tuoi impegni'),...upcoming.map(x=>el('button',{class:'personal-item-row',type:'button',onclick:()=>editItem(x.kind,x)},[el('div',{},[node('strong','',x.title),node('p','sub',(x.due_at?fmt(x.due_at):'Senza data')+(x.status==='review'?' · Da verificare':''))]),ico('chevron')])));shell.append(agenda)}
    }
    shell.append(settings,securitySettings,toolbar(btn('Sposta / riclassifica impegni',transfers,'small'),btn('Backup protetto',protectedBackup,'small')));
@@ -346,9 +359,9 @@ const NextDoPersonal=(()=>{
    if(t.end>=today)return {label:'In viaggio',kind:'active'};
    return {label:'Concluso',kind:'past'};
   };
-  const back=()=>{trip=null;render(main)};
-  const home=()=>{section='home';trip=null;render(main)};
-  const lockNow=async()=>{await lock();render(main)};
+  const back=()=>{if(canLeave()){trip=null;render(main)}};
+  const home=()=>{if(canLeave()){section='home';trip=null;render(main)}};
+  const lockNow=async()=>{if(canLeave()){await lock();render(main)}};
   const top=el('div',{class:'travel-library-top'},[
    el('div',{class:'travel-breadcrumb'},[btn('← Area personale',home,'small'),...(trip?[btn('Tutti i viaggi',back,'small')]:[])]),
    el('div',{class:'travel-library-tools'},[btn('Tipologie',templateManager,'small'),btn('Servizi Viaggi',servicesEditor,'small'),btn('App Android',mobileEditor,'small'),btn('Blocca',lockNow,'small')])
@@ -394,15 +407,27 @@ const NextDoPersonal=(()=>{
   }
   if(!list.length)root.append(el('section',{class:'travel-library-empty'},[el('span',{class:'travel-library-empty-icon'},[ico('plane')]),node('h2','','La tua prossima avventura inizia qui'),paragraph('Non hai ancora viaggi salvati. Creane uno oppure importa un archivio NextDo.'),btn('Crea il primo viaggio',newTrip,'primary')]));
  }
- async function load(id){section='trips';const token=generation;try{const result=await api(path+'/trips/'+encodeURIComponent(id));if(token!==generation||S.view!=='personal')return;trip=result;selected=trip.manifest.days[0]?.date||'';tab='panoramica';render(main)}catch(e){report(e)}}
+ async function load(id){if(trip&&trip.manifest.trip.id!==id&&!canLeave())return;section='trips';const token=generation;try{const result=await api(path+'/trips/'+encodeURIComponent(id));if(token!==generation||S.view!=='personal')return;trip=result;selected=trip.manifest.days[0]?.date||'';tab='panoramica';render(main)}catch(e){report(e)}}
+ function freezeTripEditor(form,back){
+  const controls=[...form.querySelectorAll('input,textarea,select,button')].map(c=>[c,c.disabled]);
+  controls.forEach(([c])=>{c.disabled=true});
+  back.setAttribute('data-nextdo-saving','');
+  return ()=>{controls.forEach(([c,wasDisabled])=>{c.disabled=wasDisabled});back.removeAttribute('data-nextdo-saving')};
+ }
  function editor(title,fields,submit){
   const {box,back}=modal(title);back.setAttribute('data-personal-modal','');const f=el('form',{class:'formgrid'});const controls={};
   for(const [key,label,value,kind] of fields){const c=Array.isArray(kind)?select(key,kind):kind==='textarea'?el('textarea',{class:'field',rows:'4',value:value??''}):input(key,'',value??'',kind||'text');if(Array.isArray(kind))c.value=value??'';controls[key]=c;f.append(field(label,c))}
-  f.append(el('div',{class:'actions full'},[btn('Annulla',()=>back.remove()),el('button',{class:'btn primary',type:'submit',text:'Salva'})]));
-  f.addEventListener('submit',async e=>{e.preventDefault();if(busy)return;busy=true;try{await submit(Object.fromEntries(Object.entries(controls).map(([k,c])=>[k,c.value])));back.remove()}catch(e){report(e)}finally{busy=false}});box.append(f)
+  f.append(el('div',{class:'actions full'},[btn('Annulla',()=>{if(nextDoCanDismissModal(back))back.remove()}),el('button',{class:'btn primary',type:'submit',text:'Salva'})]));
+  f.addEventListener('submit',async e=>{
+   e.preventDefault();if(busy||!back.isConnected)return;
+   const values=Object.fromEntries(Object.entries(controls).map(([k,c])=>[k,c.value]));
+   const restore=freezeTripEditor(f,back);
+   busy=true;
+   try{await submit(values);back.remove()}catch(e){report(e)}finally{busy=false;restore()}
+  });box.append(f)
  }
  function newTrip(){editor('Nuovo viaggio',[['title','Titolo',''],['subtitle','Destinazioni',''],['start','Partenza','','date'],['end','Rientro','','date']],async b=>{const r=await api(path+'/trips',{method:'POST',body:JSON.stringify(b)});await load(r.id)})}
- async function save(change){if(!trip)throw Error('Viaggio non selezionato');const token=generation,copy=clone(trip);change(copy);const r=await api(path+'/trips/'+encodeURIComponent(copy.manifest.trip.id),{method:'PUT',body:JSON.stringify(copy)});if(token!==generation||!trip)return;copy.revision=r.revision;trip=copy;resetTimer();render(main)}
+ async function save(change,onSaved=()=>{}){if(!trip)throw Error('Viaggio non selezionato');const token=generation,copy=clone(trip);change(copy);const r=await api(path+'/trips/'+encodeURIComponent(copy.manifest.trip.id),{method:'PUT',body:JSON.stringify(copy)});if(token!==generation||!trip)return;copy.revision=r.revision;trip=copy;onSaved();resetTimer();render(main)}
  const fieldlist=(obj,spec)=>spec.map(([k,l,t])=>[k,l,obj[k]||'',t]);
  const pairsText=a=>(a||[]).map(x=>x.join(' | ')).join('\n');
  const readPairs=s=>s.split('\n').filter(x=>x.trim()).map(x=>{const n=x.indexOf('|');return n<0?[x.trim(),'']:[x.slice(0,n).trim(),x.slice(n+1).trim()]});
@@ -661,14 +686,14 @@ const NextDoPersonal=(()=>{
    const name=input('label','Nome campo',label),val=el('textarea',{class:'field',rows:'1',placeholder:'Valore',value}),item=el('div',{class:'travel-booking-field-row'},[name,val]);
    name.setAttribute('aria-label','Nome campo specifico');val.setAttribute('aria-label','Valore '+(label||'campo specifico'));
    const entry={name,val,item,suggested,original,initialName:name.value,initialValue:val.value};entries.push(entry);
-   item.append(btn('×',()=>{entries.splice(entries.indexOf(entry),1);item.remove()},'small'));rows.append(item);
+   item.append(btn('×',()=>{nextDoDirtyModals.add(back);entries.splice(entries.indexOf(entry),1);item.remove()},'small'));rows.append(item);
   }
   function insertFields(){const known=new Set(entries.map(x=>x.name.value.trim().toLowerCase()));for(const k of model().fields||[])if(!known.has(k.toLowerCase())){addRow(k,'',true);known.add(k.toLowerCase())}}
   for(const [k,v] of b.fields||[])addRow(k,v,false,[k,v]);
   kind.addEventListener('change',()=>{if(!existing)insertFields()});if(!existing)insertFields();
-  specific.append(node('h3','','Campi specifici e personalizzati'),paragraph('Le prenotazioni esistenti mantengono i campi originali. Usa il pulsante per aggiungere i suggerimenti del modello solo quando necessario.'),rows,toolbar(btn('+ Campo libero',()=>addRow(),'small'),btn('Aggiungi campi del modello',insertFields,'small')));
-  form.append(field('Dettagli originali (etichetta | valore)',details),specific,el('div',{class:'actions full'},[btn('Annulla',()=>back.remove()),el('button',{type:'submit',class:'btn primary',text:'Salva'})]));
-  form.addEventListener('submit',async e=>{e.preventDefault();if(busy)return;busy=true;try{
+  specific.append(node('h3','','Campi specifici e personalizzati'),paragraph('Le prenotazioni esistenti mantengono i campi originali. Usa il pulsante per aggiungere i suggerimenti del modello solo quando necessario.'),rows,toolbar(btn('+ Campo libero',()=>{nextDoDirtyModals.add(back);addRow()},'small'),btn('Aggiungi campi del modello',()=>{nextDoDirtyModals.add(back);insertFields()},'small')));
+  form.append(field('Dettagli originali (etichetta | valore)',details),specific,el('div',{class:'actions full'},[btn('Annulla',()=>{if(nextDoCanDismissModal(back))back.remove()}),el('button',{type:'submit',class:'btn primary',text:'Salva'})]));
+  form.addEventListener('submit',async e=>{e.preventDefault();if(busy||!back.isConnected)return;const restore=freezeTripEditor(form,back);busy=true;try{
    const v=Object.fromEntries(Object.entries(controls).map(([k,c])=>[k,c.value]));if(!v.title.trim())throw Error('Inserire un titolo');
    const fields=entries.filter(x=>x.original||(!x.suggested&&(x.name.value.trim()||x.val.value.trim()))||(x.suggested&&x.val.value.trim())).map(x=>x.original&&x.name.value===x.initialName&&x.val.value===x.initialValue?x.original:[x.name.value.trim(),x.val.value]);
    if(fields.some(([k])=>!k))throw Error('Inserire il nome di tutti i campi');
@@ -677,7 +702,7 @@ const NextDoPersonal=(()=>{
    if(!existing||changed){n.kind=kind.value;n.template_label=t.label;n.template_icon=t.icon;if(!v.type)n.type=t.label}
    else if(!Object.prototype.hasOwnProperty.call(b,'type')&&!v.type)delete n.type;
    await save(t=>{if(index<0)t.manifest.bookings.push(n);else t.manifest.bookings[index]=n});back.remove()
-  }catch(e){report(e)}finally{busy=false}});
+  }catch(e){report(e)}finally{busy=false;restore()}});
   box.append(form);
  }
  function guideEdit(g,index){
@@ -685,8 +710,8 @@ const NextDoPersonal=(()=>{
  }
  function dayEdit(d){editor('Giornata',fieldlist(d,[['place','Luogo'],['headline','Titolo'],['description','Descrizione','textarea']]),v=>save(t=>Object.assign(t.manifest.days.find(x=>x.date===d.date),v)))}
  function eventEdit(d,e,index){
-  const refs=trip.manifest.bookings.map(b=>b.id+' = '+b.title).join('\n');const gs=trip.manifest.guides.map(g=>g.id+' = '+g.title).join('\n');
-  editor('Evento',[...fieldlist(e,[['time','Orario'],['type','Tipo'],['title','Titolo'],['details','Dettagli','textarea'],['bid','ID prenotazione (facoltativo)'],['gid','ID guida (facoltativo)']]),['reference','Riferimenti disponibili (copia solo ID)',refs+'\n'+gs,'textarea']],v=>save(t=>{delete v.reference;const arr=t.manifest.days.find(x=>x.date===d.date).events;const n={...e,...v};if(index<0)arr.push(n);else arr[index]=n}))
+  const bookings=[['','Nessuna'],...trip.manifest.bookings.map(b=>[b.id,b.title])],guides=[['','Nessuna'],...trip.manifest.guides.map(g=>[g.id,g.title])];
+  editor('Evento',fieldlist(e,[['time','Orario'],['type','Tipo'],['title','Titolo'],['details','Dettagli','textarea'],['bid','Prenotazione collegata',bookings],['gid','Guida collegata',guides]]),v=>save(t=>{const arr=t.manifest.days.find(x=>x.date===d.date).events;const n={...e,...v};if(index<0)arr.push(n);else arr[index]=n}))
  }
  const dayFmt=d=>new Date(d+'T12:00:00').toLocaleDateString('it-IT',{weekday:'short',day:'numeric',month:'short'});
  const mapQuery=p=>located(p)?p.lat+','+p.lon:p?.address||p?.place||'';
@@ -738,6 +763,174 @@ const NextDoPersonal=(()=>{
  let geoKey='';
  const located=p=>typeof p?.lat==='number'&&typeof p?.lon==='number';
  const locationNav=p=>navLink(p);
+ function resolveRoadPoint(p){
+  if(!p.booking_id&&!p.location_id)return p;
+  const b=trip.manifest.bookings.find(x=>x.id===p.booking_id);
+  if(b&&/annullat|cancellat|cancelled/i.test(String(b.status||'')))return null;
+  const l=b?.locations?.find(x=>x.id===p.location_id);
+  return l?{...l,id:p.id,reached:p.reached}:null;
+ }
+ function bookingDates(value){
+  const text=String(value||'').trim().toLowerCase(),dates=new Set(),months=['gennaio','febbraio','marzo','aprile','maggio','giugno','luglio','agosto','settembre','ottobre','novembre','dicembre'];
+  const add=(y,m,d)=>{const iso=String(y).padStart(4,'0')+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0');const n=new Date(iso+'T00:00:00Z');if(Number.isFinite(n.getTime())&&n.toISOString().slice(0,10)===iso)dates.add(iso)};
+  for(const a of text.matchAll(/\b(\d{4})-(\d{2})-(\d{2})\b/g))add(a[1],a[2],a[3]);
+  for(const a of text.matchAll(/\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/g))add(a[3],a[2],a[1]);
+  const month=months.join('|');
+  for(const a of text.matchAll(new RegExp('\\b(\\d{1,2})(?:\\s*[-–—]\\s*(\\d{1,2}))?\\s+('+month+')\\s+(\\d{4})\\b','g'))){const m=months.indexOf(a[3])+1;add(a[4],m,a[1]);if(a[2])add(a[4],m,a[2])}
+  return [...dates].sort();
+ }
+ function explicitClock(value){
+  const text=String(value||'').trim();
+  const matches=[...text.matchAll(/(?:^|[\sT])([01]?\d|2[0-3]):([0-5]\d)(?=$|[\s:–—-])/g)];
+  if(matches.length!==1)return null;
+  return Number(matches[0][1])*60+Number(matches[0][2]);
+ }
+ function orderedEvents(events){
+  // Keep relative-position instructions (e.g. "prima dei controlli") in their original slots.
+  const rows=events.map((e,i)=>({e,i,clock:explicitClock(e.time)}));
+  const timed=rows.filter(x=>x.clock!==null).sort((a,b)=>a.clock-b.clock||a.i-b.i);let index=0;
+  return rows.map(x=>x.clock===null?x:timed[index++]).map(x=>[x.i,x.e]);
+ }
+ function bookingDayEntries(m,day){
+  const out=[];
+  for(const b of m.bookings||[]){
+   const kind=bookingKind(b);if(['insurance','esim'].includes(kind))continue;
+   if(/annullat|cancellat|cancelled/i.test(String(b.status||'')))continue;
+   const fields=[...(b.lines||[]),...(b.fields||[])];
+   const pairs=kind==='hotel'?[['Check-in',/^check[\s-]*in$/i],['Check-out',/^check[\s-]*out$/i]]:kind==='car'?[['Ritiro',/^ritiro$/i],['Riconsegna',/^riconsegna$/i]]:kind==='parking'?[['Ingresso',/^ingresso$/i],['Uscita',/^uscita$/i]]:[];
+   const dates=bookingDates(b.date);
+   const actions=[];
+   if(kind==='flight'&&(b.flight_segments||[]).length){for(const f of b.flight_segments)if(f.date===day.date)actions.push('Partenza '+f.number+' · '+f.from+' → '+f.to)}
+   else if(pairs.length){
+    for(const [i,[label,pattern]] of pairs.entries()){
+     const sources=fields.filter(([k])=>pattern.test(String(k).trim())).map(([,v])=>v),explicit=[...new Set(sources.flatMap(bookingDates))];
+     const date=explicit.length===1?explicit[0]:explicit.length===0&&dates.length===2?dates[i]:null;
+     if(date===day.date)actions.push(label);
+    }
+    if(!actions.length&&dates.length===1&&dates[0]===day.date)actions.push('Prenotazione');
+   }else if(dates.length===1&&dates[0]===day.date)actions.push('Prenotazione');
+   if(actions.length)out.push({booking:b,actions});
+  }
+  return out;
+ }
+ function bookingSchedule(d){
+  const entries=bookingDayEntries(trip.manifest,d),linked=new Set((d.events||[]).map(e=>e.bid).filter(Boolean));
+  const pending=entries.filter(x=>!linked.has(x.booking.id));
+  if(!pending.length)return null;
+  const section=card('Prenotazioni della giornata',paragraph('Ricavate automaticamente dalle date delle prenotazioni. Gli eventi già collegati non sono duplicati.'));
+  for(const {booking:b,actions} of pending){
+   const unlinked=(d.events||[]).map((e,i)=>({e,i})).filter(({e})=>!e.bid);
+   const item=card(b.title,paragraph(actions.join(' / ')+' · '+(b.date||'')),...(b.locations||[]).map(locationLine),toolbar(!(b.locations||[]).length?navLink(b):null,btn('Apri prenotazione',()=>{focusBooking=b.id;switchTab('prenotazioni')},'small')),el('details',{class:'roadmap-documents'},[el('summary',{text:'Documenti e dettagli'}),toolbar(...bookingDocs(b).map(a=>doc(a.file,a.label)))]));
+   if(unlinked.length){
+    const selectEvent=select('event-index',[['','Seleziona un evento esistente'],...unlinked.map(({e,i})=>[String(i),[e.time,e.title].filter(Boolean).join(' · ')])],'');
+    item.append(toolbar(selectEvent,btn('Collega evento',async()=>{if(busy||selectEvent.value==='')return;const index=Number(selectEvent.value);if(!confirm('Collegare la prenotazione all’evento selezionato? Il testo originale dell’evento resta conservato.'))return;busy=true;try{await save(t=>{const event=t.manifest.days.find(x=>x.date===d.date).events[index];if(event.bid)throw Error('Evento già collegato');event.bid=b.id})}catch(e){report(e)}finally{busy=false}},'small')));
+   }
+   section.append(item);
+  }
+  return section;
+ }
+ function bookingCostCandidates(m){
+  const linked=new Set((m.expenses||[]).map(e=>e.booking_id).filter(Boolean));
+  return (m.bookings||[]).filter(b=>b.price&&!linked.has(b.id)&&!/annullat|cancellat|cancelled/i.test(String(b.status||'')));
+ }
+ function bookingPrice(value){
+  const text=String(value||'').trim();
+  const match=text.match(/^(?:(US\x24|USD|EUR|€|GBP|CHF|CAD|AUD)\s*(\d{1,8}(?:[.,]\d{1,2})?)|(\d{1,8}(?:[.,]\d{1,2})?)\s*(US\x24|USD|EUR|€|GBP|CHF|CAD|AUD))(?:\s*(?:[-–·]\s*)?(?:pagat[oaie]|da pagare|da sostenere))?$/i);
+  if(!match)return null;
+  const raw=(match[1]||match[4]).toUpperCase(),currency=raw===('US'+String.fromCharCode(36))?'USD':raw==='€'?'EUR':raw;
+  const amount=(match[2]||match[3]).replace(',','.');
+  if(Number(amount)>10000000)return null;
+  return {amount,currency,status:'Da verificare'};
+ }
+ function bookingCostCard(m){
+  const candidates=bookingCostCandidates(m);
+  if(!candidates.length)return null;
+  return card('Importi delle prenotazioni da riconciliare',paragraph('Importi originali già registrati nella prenotazione; non sommati ai totali finché non collegati a una spesa, per evitare duplicazioni o cambi presunti.'),...candidates.map(b=>{
+   const parsed=bookingPrice(b.price),unlinked=(m.expenses||[]).map((e,i)=>({e,i})).filter(({e})=>!e.booking_id);
+   const item=card(b.title,paragraph(b.price),toolbar(btn('Apri prenotazione',()=>{focusBooking=b.id;switchTab('prenotazioni')},'small'),btn('Registra importo',()=>{if(unlinked.length&&!confirm('Verifica che l’importo non sia già registrato tra le spese. Proseguire con una nuova spesa?'))return;expenseEditor({title:b.title,category:b.type||'',booking_id:b.id,doc:b.doc||'',...(parsed||{amount:'',currency:''})})},'small')));
+   if(unlinked.length){
+    const pick=select('expense-index',[['','Collega una spesa già registrata'],...unlinked.map(({e,i})=>[String(i),[e.title,e.currency,e.amount].join(' · ')])],'');
+    item.append(toolbar(pick,btn('Collega spesa',async()=>{if(busy||pick.value==='')return;if(!confirm('Associare la spesa esistente alla prenotazione senza modificare gli importi?'))return;busy=true;try{await save(t=>{const e=t.manifest.expenses[Number(pick.value)];if(e.booking_id)throw Error('Spesa già collegata');e.booking_id=b.id})}catch(e){report(e)}finally{busy=false}},'small')));
+   }
+   return item;
+  }));
+ }
+ function suggestedDestinations(d){
+  const entries=bookingDayEntries(trip.manifest,d),out=[],seen=new Set();
+  for(const e of d.events||[]){
+   const b=trip.manifest.bookings.find(x=>x.id===e.bid);
+   if(b&&!entries.some(x=>x.booking.id===b.id)&&!['insurance','esim'].includes(bookingKind(b))&&!/annullat|cancellat|cancelled/i.test(String(b.status||'')))entries.push({booking:b,actions:[]});
+  }
+  for(const {booking:b,actions} of entries){
+   const kind=bookingKind(b),locations=b.locations||[];
+   let selected=locations.filter(l=>bookingDates(l.time).length===1&&bookingDates(l.time)[0]===d.date);
+   if(!selected.length&&locations.length===1&&!bookingDates(locations[0].time).length&&kind!=='flight'&&kind!=='train')selected=locations;
+   if(!selected.length&&['flight','train','car','parking'].includes(kind))selected=locations.filter(l=>!bookingDates(l.time).length&&actions.some(a=>a.toLowerCase()===String(l.role||'').trim().toLowerCase()));
+   if(!selected.length&&!locations.length&&!['flight','train'].includes(kind)&&mapQuery(b))selected=[{label:b.title,address:b.place||'',map:b.map}];
+   for(const l of selected){
+    const key=b.id+'|'+(l.id||'original');
+    if(seen.has(key)||(!mapQuery(l)&&!l.map))continue;
+    seen.add(key);out.push({b,l,actions});
+   }
+  }
+  return out;
+ }
+ function suggestedDestinationCard(d){
+  const proposals=suggestedDestinations(d).filter(({b,l})=>!(d.route_points||[]).some(p=>p.booking_id===b.id&&(p.location_id===l.id||!l.id)));
+  if(!proposals.length)return null;
+  const item=card('Destinazioni dalle prenotazioni',paragraph('Disponibili senza ricopiare indirizzi. L’ordine delle tappe è da confermare; non rappresenta una navigazione automatica.'));
+  for(const {b,l,actions} of proposals){
+   item.append(el('div',{class:'travel-mini'},[el('div',{},[node('strong','',l.label||b.title),paragraph([actions.join(' / '),l.address,located(l)?'GPS pronto':'Coordinate da verificare'].filter(Boolean).join(' · '))]),toolbar(locationNav(l),l.id?btn('Aggiungi alla sequenza',async()=>{if(busy)return;busy=true;try{await save(t=>{const day=t.manifest.days.find(x=>x.date===d.date),points=day.route_points||(day.route_points=[]);if(points.some(p=>p.booking_id===b.id&&p.location_id===l.id))return;points.push({...clone(l),id:'loc-'+uid(),booking_id:b.id,location_id:l.id})})}catch(e){report(e)}finally{busy=false}},'small'):btn('Conferma luogo',()=>geoEditor(b,trip.manifest.bookings.indexOf(b)),'small'))]));
+  }
+  return item;
+ }
+ function roadmapLocations(d){
+  const points=d.route_points||[],pending=points.find(p=>!p.reached&&resolveRoadPoint(p));
+  const next=pending&&resolveRoadPoint(pending);
+  const top=card('Prossima destinazione',next?node('h2','',next.label):paragraph(points.length?'Nessuna tappa disponibile da raggiungere.':'Organizza le tappe della giornata per avere la navigazione pronta.'),next?paragraph(next.address||next.role||''):null,next?paragraph(located(next)?'GPS pronto · '+next.lat+', '+next.lon:'Coordinate da verificare'):null,next?locationNav(next):null,btn('Organizza tappe',()=>routeEditor(d),'small'));
+  top.classList.add('roadmap-next');
+  const strip=el('div',{class:'roadmap-strip','aria-label':'Sequenza delle tappe'});
+  for(const [i,p] of points.entries()){
+   const loc=resolveRoadPoint(p);
+   const item=btn((i+1)+'. '+(loc?.label||p.label),()=>document.getElementById('roadmap-stop-'+i)?.scrollIntoView({block:'center'}),p===pending?'primary':'small');
+   strip.append(item);
+  }
+  const stops=el('div',{class:'roadmap-stops'});
+  for(const [i,p] of points.entries()){
+   const loc=resolveRoadPoint(p);
+   const row=card((i+1)+'. '+(loc?.label||p.label),paragraph(p.reached?'Raggiunta':p===pending?'Prossima tappa':'Da raggiungere'),loc?locationLine(loc):paragraph('Luogo collegato non disponibile. Organizza il percorso per sostituirlo.'),btn(p.reached?'Segna da raggiungere':'Segna raggiunta',async()=>{if(busy)return;busy=true;try{await save(t=>{const target=t.manifest.days.find(x=>x.date===d.date).route_points.find(x=>x.id===p.id);target.reached=!p.reached})}catch(e){report(e)}finally{busy=false}},'small'));
+   row.id='roadmap-stop-'+i;stops.append(row);
+  }
+  return el('section',{class:'roadmap-plan'},[top,strip,stops]);
+ }
+ function roadmapMap(d){
+  const stops=(d.route_points||[]).map((p,i)=>({p:resolveRoadPoint(p),i})).filter(x=>located(x.p));
+  const box=el('details',{class:'card travel-card roadmap-map'});box.append(el('summary',{text:'Mappa della giornata'}));
+  if(!stops.length){box.append(paragraph('Aggiungi tappe con coordinate confermate per visualizzare la mappa.'));return box}
+  const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');
+  svg.setAttribute('viewBox','0 0 768 768');svg.setAttribute('role','img');svg.setAttribute('aria-label','Posizioni delle tappe della giornata');
+  const merc=p=>{const lat=Math.max(-85.05112878,Math.min(85.05112878,p.lat))*Math.PI/180;return [(p.lon+180)/360,(1-Math.asinh(Math.tan(lat))/Math.PI)/2]};
+  const anchor=merc(stops[0].p)[0],xy=p=>{const [x,y]=merc(p);return [anchor+((x-anchor+1.5)%1)-.5,y]};
+  const xs=stops.map(x=>xy(x.p)[0]),ys=stops.map(x=>xy(x.p)[1]);
+  const minX=Math.min(...xs),maxX=Math.max(...xs),minY=Math.min(...ys),maxY=Math.max(...ys);
+  const z=Math.max(0,Math.min(18,Math.floor(Math.log2(1/Math.max(1e-9,maxX-minX,maxY-minY))))),n=2**z,cx=Math.floor((minX+maxX)/2*n),cy=Math.max(0,Math.min(n-1,Math.floor((minY+maxY)/2*n)));
+  const project=p=>{const [x,y]=xy(p);return [(x*n-cx+1)*256,(y*n-cy+1)*256]};
+  const make=(tag,attrs)=>{const a=document.createElementNS(ns,tag);Object.entries(attrs).forEach(([k,v])=>a.setAttribute(k,v));svg.append(a);return a};
+  const bg=make('image',{x:0,y:0,width:768,height:768});
+  for(const {p,i} of stops){const [x,y]=project(p);make('circle',{cx:x,cy:y,r:12,fill:'#147ab8',stroke:'white','stroke-width':2});const t=make('text',{x,y:y+4,'text-anchor':'middle','font-size':11,fill:'#fff'});t.textContent=String(i+1)}
+  let x=0,y=0,w=768,h=768;const draw=()=>svg.setAttribute('viewBox',[x,y,w,h].join(' '));
+  const zoom=f=>{if(w*f<40||w*f>2400)return;x+=w*(1-f)/2;y+=h*(1-f)/2;w*=f;h*=f;draw()};
+  const status=paragraph('Posizioni salvate; cartografia non caricata.');
+  const loadMap=btn('Carica cartografia Geoapify',()=>{if(!confirm('Caricare la mappa dell’area? Geoapify riceverà gli indici delle tessere.'))return;loadMap.disabled=true;bg.addEventListener('load',()=>{status.textContent='Geoapify · © OpenMapTiles · © OpenStreetMap contributors';loadMap.disabled=false},{once:true});bg.addEventListener('error',()=>{status.textContent='Cartografia non disponibile. Verifica la chiave Geoapify.';loadMap.disabled=false},{once:true});bg.setAttribute('href','api/personal/trips/'+encodeURIComponent(trip.manifest.trip.id)+'/timeline/map/'+z+'/'+((cx%n+n)%n)+'/'+cy)},'small');
+  box.append(toolbar(loadMap,btn('+ Zoom',()=>zoom(.7),'small'),btn('− Zoom',()=>zoom(1/.7),'small'),btn('Centra',()=>{x=0;y=0;w=768;h=768;draw()},'small')),svg,status,paragraph('Indicatori numerati: posizioni reali salvate, non un tracciato stradale.'),...stops.map(({p,i})=>toolbar(btn((i+1)+'. '+p.label,()=>{const [px,py]=project(p);x=px-150;y=py-150;w=300;h=300;draw()},'small'),locationNav(p))));
+  return box;
+ }
+ function roadmapDirectory(){
+  const details=el('details',{class:'card travel-card roadmap-directory'});
+  details.append(el('summary',{text:'Tutti i luoghi del viaggio · gestione GPS'}));
+  for(const [i,b] of trip.manifest.bookings.entries())details.append(card(b.title,paragraph(b.place||'Luogo originale non definito'),...(b.locations||[]).map(locationLine),toolbar(!(b.locations||[]).length?navLink(b):null,btn('Gestisci luoghi',()=>geoEditor(b,i),'small'))));
+  return details;
+ }
  const locationLine=p=>el('div',{class:'travel-mini'},[el('div',{},[node('strong','',p.role?p.role+' · '+p.label:p.label),paragraph([p.code,p.address,p.time,located(p)?p.lat+', '+p.lon:'Coordinate da verificare'].filter(Boolean).join(' · '))]),locationNav(p)]);
  function placeEditor(initial,roles,onSave){
   const {box,back}=modal('Luogo e coordinate');back.setAttribute('data-personal-modal','');
@@ -765,15 +958,15 @@ const NextDoPersonal=(()=>{
   const results=el('div'),list=el('div');
   const candidates=trip.manifest.bookings.flatMap(b=>(b.locations||[]).map(l=>({b,l})));
   const pick=select('location',[['','Seleziona un luogo già salvato'],...candidates.map(({b,l},i)=>[String(i),b.title+' · '+l.label])],'');
-  const refresh=()=>{list.replaceChildren();for(const [i,p] of points.entries())list.append(card((i+1)+'. '+p.label,locationLine(p),toolbar(btn('Modifica',()=>placeEditor(p,['Tappa'],async v=>{points[i]=v;refresh()}),'small'),btn('↑',()=>{if(i>0){[points[i-1],points[i]]=[points[i],points[i-1]];refresh()}},'small'),btn('↓',()=>{if(i<points.length-1){[points[i+1],points[i]]=[points[i],points[i+1]];refresh()}},'small'),btn('Rimuovi',()=>{points.splice(i,1);refresh()},'small'))));};
-  box.append(paragraph('Costruisci un percorso terrestre nell’ordine che preferisci. Le tappe sono copie indipendenti: nessuna modifica alle prenotazioni.'),field('Modalità',mode),list,toolbar(pick,btn('Aggiungi luogo',()=>{if(pick.value==='')return;points.push({...clone(candidates[Number(pick.value)].l),id:'loc-'+uid()});refresh()},'small')),btn('+ Nuova tappa',()=>placeEditor({role:'Tappa'},['Tappa'],async v=>{points.push(v);refresh()}),'small'),btn('Salva percorso',async()=>{try{await save(t=>{const day=t.manifest.days.find(x=>x.date===d.date);day.route_points=points;day.route_mode=mode.value});back.remove()}catch(e){report(e)}},'primary'));refresh();
+  const refresh=()=>{list.replaceChildren();for(const [i,p] of points.entries())list.append(card((i+1)+'. '+(resolveRoadPoint(p)?.label||p.label),resolveRoadPoint(p)?locationLine(resolveRoadPoint(p)):paragraph('Luogo collegato non disponibile'),toolbar(btn('Modifica',()=>{if(p.booking_id){const index=trip.manifest.bookings.findIndex(b=>b.id===p.booking_id);if(index>=0){msg('Modifica il luogo da Tutti i luoghi del viaggio.');return}}placeEditor(p,['Tappa'],async v=>{points[i]={...v,reached:p.reached||false};nextDoDirtyModals.add(back);refresh()})},'small'),btn('↑',()=>{if(i>0){[points[i-1],points[i]]=[points[i],points[i-1]];nextDoDirtyModals.add(back);refresh()}},'small'),btn('↓',()=>{if(i<points.length-1){[points[i+1],points[i]]=[points[i],points[i+1]];nextDoDirtyModals.add(back);refresh()}},'small'),btn('Rimuovi',()=>{points.splice(i,1);nextDoDirtyModals.add(back);refresh()},'small'))));};
+  box.append(paragraph('Organizza le tappe nell’ordine che preferisci. I luoghi collegati seguono gli aggiornamenti della prenotazione; le tappe libere restano indipendenti. Calcola i tempi solo per tragitti terrestri compatibili.'),field('Modalità',mode),list,toolbar(pick,btn('Aggiungi luogo',()=>{if(pick.value==='')return;const {b,l}=candidates[Number(pick.value)];points.push({...clone(l),id:'loc-'+uid(),booking_id:b.id,location_id:l.id});nextDoDirtyModals.add(back);refresh()},'small')),btn('+ Nuova tappa',()=>placeEditor({role:'Tappa'},['Tappa'],async v=>{points.push(v);nextDoDirtyModals.add(back);refresh()}),'small'),btn('Salva percorso',async()=>{if(busy)return;busy=true;const restore=freezeTripEditor(box,back);try{await save(t=>{const day=t.manifest.days.find(x=>x.date===d.date);day.route_points=points;day.route_mode=mode.value});back.remove()}catch(e){report(e)}finally{busy=false;restore()}},'primary'));refresh();
  }
  function routeCard(d){
-  const points=d.route_points||[],out=el('div'),mode=d.route_mode||'drive',names={drive:'Auto',walk:'A piedi',bicycle:'Bicicletta'};
+  const points=(d.route_points||[]).map(resolveRoadPoint),out=el('div'),mode=d.route_mode||'drive',names={drive:'Auto',walk:'A piedi',bicycle:'Bicicletta'};
   const labelTime=s=>Math.round(s/60)+' min',labelDist=m=>(m/1000).toLocaleString('it-IT',{maximumFractionDigits:1})+' km';
   const calculate=btn('Calcola distanza e tempi',async()=>{if(calculate.disabled)return;calculate.disabled=true;out.replaceChildren(paragraph('Calcolo percorso…'));try{const r=await api(tripURL()+'/route',{method:'POST',body:JSON.stringify({date:d.date})});if(!out.isConnected)return;out.replaceChildren(node('h2','',labelDist(r.distance_m)+' · '+labelTime(r.duration_s)),paragraph('Stima '+names[mode]+' · '+r.source+' · non comprende soste o traffico in tempo reale.'),...r.legs.map((l,i)=>paragraph(points[i].label+' → '+points[i+1].label+': '+labelDist(l.distance_m)+' · '+labelTime(l.duration_s))))}catch(e){out.replaceChildren(paragraph(e.message))}finally{calculate.disabled=false}},'primary');
   calculate.disabled=points.length<2||points.length>15||points.some(p=>!located(p));
-  return card('Percorso della giornata',paragraph(names[mode]+' · '+points.length+' tappe'),...points.map(locationLine),toolbar(btn('Organizza percorso',()=>routeEditor(d),'small'),calculate),paragraph(calculate.disabled?'Per il calcolo occorrono da 2 a 15 tappe con coordinate confermate.':''),out);
+  return card('Percorso terrestre',paragraph(names[mode]+' · '+points.length+' tappe · Calcolare solo per spostamenti terrestri compatibili.'),toolbar(btn('Organizza percorso',()=>routeEditor(d),'small'),calculate),paragraph(calculate.disabled?'Per il calcolo occorrono da 2 a 15 tappe con coordinate confermate.':''),out);
  }
  function aiEditor(){
   const {box,back}=modal('Acquisisci prenotazione con AI');back.setAttribute('data-personal-modal','');
@@ -828,7 +1021,7 @@ const NextDoPersonal=(()=>{
    const d=day.value,match=t=>!d||t.slice(0,10)===d;
    const visits=(data?.visits||[]).filter(v=>match(v.startTime)),acts=(data?.activities||[]).filter(a=>match(a.startTime));
    const paths=(data?.paths||[]).flatMap(p=>{const groups=[];let g=[];for(const x of p){if(match(x.time))g.push(x);else if(g.length){groups.push(g);g=[]}}if(g.length)groups.push(g);return groups});
-   const plans=trip.manifest.days.filter(v=>!d||v.date===d).map(v=>(v.route_points||[]).filter(p=>Number.isFinite(p.lat)&&Number.isFinite(p.lon))).filter(p=>p.length);
+   const plans=trip.manifest.days.filter(v=>!d||v.date===d).map(v=>(v.route_points||[]).map(resolveRoadPoint).filter(located)).filter(p=>p.length);
    const pts=paths.flat().concat(visits.map(v=>v.location),acts.flatMap(a=>[a.first,a.last]),plans.flat());
    const known=acts.filter(a=>a.distanceMeters!=null),minutes=Math.round(acts.reduce((s,a)=>s+Math.max(0,Date.parse(a.endTime)-Date.parse(a.startTime)),0)/60000);
    out.append(card('Riepilogo',paragraph((data?data.from+' — '+data.to+' · ':'')+visits.length+' visite · '+acts.length+' spostamenti · '+plans.flat().length+' tappe geolocalizzate previste'),paragraph((known.length?(known.reduce((s,a)=>s+a.distanceMeters,0)/1000).toLocaleString('it-IT',{maximumFractionDigits:1})+' km registrati':'Distanza non disponibile')+' · '+minutes+' min negli spostamenti registrati. Orari originali locali; gli eventi sono attribuiti alla data di inizio.')));
@@ -903,7 +1096,7 @@ const NextDoPersonal=(()=>{
  function plannedTimeline(m){
   const today=localDay(),entries=m.days.slice().sort((a,b)=>a.date.localeCompare(b.date));
   const upcoming=entries.filter(d=>d.date>=today),visible=(upcoming.length?upcoming:entries).slice(0,5);
-  return card('Timeline del viaggio',...(visible.length?visible.map(d=>el('button',{class:'elegance-timeline-row',type:'button',onclick:()=>{selected=d.date;switchTab('giornata')}},[node('span','timeline-date',dayFmt(d.date)),el('div',{},[node('strong','',[d.place,d.headline].filter(Boolean).join(' · ')||'Programma da definire'),...(m.bookings||[]).filter(b=>String(b.date||'').slice(0,10)===d.date).map(b=>node('p','sub',[b.type,b.title].filter(Boolean).join(' · ')))]),ico('chevron')])):[paragraph('Itinerario non ancora definito.')]),btn('Tutte le giornate',()=>switchTab('giornata'),'small'),btn('Tutte le prenotazioni',()=>switchTab('prenotazioni'),'small'));
+  return card('Timeline del viaggio',...(visible.length?visible.map(d=>el('button',{class:'elegance-timeline-row',type:'button',onclick:()=>{selected=d.date;switchTab('giornata')}},[node('span','timeline-date',dayFmt(d.date)),el('div',{},[node('strong','',[d.place,d.headline].filter(Boolean).join(' · ')||'Programma da definire'),...bookingDayEntries(m,d).map(({booking:b,actions})=>node('p','sub',[actions.join(' / '),b.title].filter(Boolean).join(' · ')))]),ico('chevron')])):[paragraph('Itinerario non ancora definito.')]),btn('Tutte le giornate',()=>switchTab('giornata'),'small'),btn('Tutte le prenotazioni',()=>switchTab('prenotazioni'),'small'));
  }
  function weatherCard(m){
   const token=generation,id=m.trip.id;
@@ -1000,11 +1193,11 @@ const NextDoPersonal=(()=>{
   const status=delta>0?delta+' giorni alla partenza':today<=tr.end?'In viaggio':'Viaggio concluso';
   const hero=el('section',{class:'travel-hero'+(m.cover?' has-photo':'')},[...(m.cover?[el('img',{class:'travel-cover',src:'data:image/jpeg;base64,'+m.cover.jpeg,alt:'Copertina del viaggio'})]:[]),el('div',{class:'travel-hero-inner'},[node('div','travel-kicker','IL TUO VIAGGIO'),node('h2','',tr.title),node('p','',tr.subtitle||''),el('div',{class:'travel-hero-meta'},[node('span','travel-status',status),node('span','',dayFmt(tr.start)+' — '+dayFmt(tr.end))]),toolbar(btn('Oggi / prossima giornata',()=>{selected=m.days.find(d=>d.date>=today)?.date||m.days[0]?.date;switchTab('giornata')},'primary'),btn('Cambia copertina',coverEditor,'small'))]),...(m.cover?[el('div',{class:'travel-credit'},[m.cover.credit||'',m.cover.license?' · '+m.cover.license:'',safeLink(m.cover.source,'Fonte')])]:[])]);
   root.append(hero,tripCountdown(m));
-  const header=el('nav',{class:'travel-tabs'},[...[['panoramica','Panoramica'],['giornata','Itinerario'],['prenotazioni','Prenotazioni'],['guide','Guide e GPS'],['mappa','Mappa'],['timeline','Diario di bordo'],['spese','Budget'],['documenti','Documenti']].map(([k,l])=>btn(l,()=>switchTab(k),tab===k?'primary':'small')),el('a',{class:'btn small',href:'api/personal/trips/'+encodeURIComponent(tr.id)+'/export',download:'',text:'Esporta ZIP'})]);
+  const header=el('nav',{class:'travel-tabs'},[...[['panoramica','Panoramica'],['giornata','Roadmap'],['prenotazioni','Prenotazioni'],['guide','Guide'],['timeline','Diario di bordo'],['spese','Budget'],['documenti','Documenti']].map(([k,l])=>btn(l,()=>switchTab(k),tab===k?'primary':'small')),el('a',{class:'btn small',href:'api/personal/trips/'+encodeURIComponent(tr.id)+'/export',download:'',text:'Esporta ZIP'})]);
   root.append(header);
   if(tab==='panoramica'){
    const next=m.days.find(d=>d.date>=today)||m.days[0];
-   const nextCard=()=>card('Prossima tappa',paragraph(next?dayFmt(next.date)+' · '+[next.place,next.headline].filter(Boolean).join(' — '):'Da pianificare'),paragraph(next?.description),btn('Apri programma',()=>{selected=next?.date;switchTab('giornata')},'primary'));
+   const nextCard=()=>{const stop=(next?.route_points||[]).find(p=>!p.reached&&resolveRoadPoint(p));const loc=stop&&resolveRoadPoint(stop);return card('Prossima destinazione',paragraph(next?dayFmt(next.date)+' · '+[next.place,next.headline].filter(Boolean).join(' — '):'Da pianificare'),loc?locationLine(loc):paragraph(next?.description),btn('Apri Roadmap',()=>{selected=next?.date;switchTab('giornata')},'primary'))};
    const classicNext=nextCard();classicNext.classList.add('classic-weather-next');
    const eleganceNext=nextCard();eleganceNext.classList.add('elegance-extra');
    const budget=budgetSummary(m),timeline=plannedTimeline(m);budget.classList.add('elegance-extra');timeline.classList.add('elegance-extra');
@@ -1017,12 +1210,8 @@ const NextDoPersonal=(()=>{
    root.append(el('div',{class:'travel-grid travel-overview-actions'},[eleganceNext,card('Organizza in pochi passaggi',paragraph('Parti da una conferma di prenotazione, da un PDF o da un testo.'),toolbar(btn('Acquisisci con AI',aiEditor,'primary'),btn('+ Prenotazione',()=>bookingEdit({},-1),'small')),btn('Aggiungi spesa',()=>expenseEditor(),'small')),card('Guide per il viaggio',...m.guides.slice(0,4).map(g=>el('div',{class:'travel-mini'},[node('strong','',g.title),doc(g.doc,'PDF')])),btn('Tutte le guide',()=>switchTab('guide'),'small')),card('Prenotazioni',...m.bookings.slice(0,4).map(b=>el('div',{class:'travel-mini'},[node('strong','',b.title),navLink(b)])),btn('Tutte le prenotazioni',()=>switchTab('prenotazioni'),'small'))]));
   }else if(tab==='timeline'){
    timelineView(root,tr);
-  }else if(tab==='mappa'){
-   root.append(card('Mappa e navigazione',paragraph('Apri le destinazioni sul navigatore. Le coordinate sono disponibili dopo la ricerca e la conferma di un luogo.')));
-   for(const [i,b] of m.bookings.entries())root.append(card(b.title,paragraph(b.place||'Luogo originale non definito'),...(b.locations||[]).map(locationLine),toolbar(navLink(b),btn('Gestisci luoghi',()=>geoEditor(b,i),'small'))));
-   for(const d of m.days)if((d.route_points||[]).length)root.append(card(dayFmt(d.date),routeCard(d)));
   }else if(tab==='spese'){
-   root.append(...budgetCards(m));
+   root.append(...budgetCards(m));const bookingCosts=bookingCostCard(m);if(bookingCosts)root.append(bookingCosts);
    for(const [i,e] of (m.expenses||[]).entries())root.append(card(e.title,paragraph([e.date?dayFmt(e.date):'',e.category,e.currency+' '+e.amount,e.status||'Da verificare',e.notes].filter(Boolean).join(' · ')),paragraph(m.bookings.find(b=>b.id===e.booking_id)?.title||''),paragraph(e.fx_source?e.fx_source+' · '+e.fx_date:''),toolbar(doc(e.doc),btn('Modifica',()=>expenseEditor(e,i),'small'),btn('Elimina',()=>deleteExpense(i),'small'))));
   }else if(tab==='prenotazioni'){
    root.append(toolbar(btn('+ Prenotazione',()=>bookingEdit({},-1),'primary'),btn('Acquisisci con AI',aiEditor,'primary'),btn('Gestisci tipologie',templateManager,'small')));
@@ -1039,38 +1228,65 @@ const NextDoPersonal=(()=>{
    const d=m.days.find(x=>x.date===selected)||m.days[0];if(!d)return;
    root.append(el('div',{class:'travel-days'},m.days.map(day=>btn(dayFmt(day.date),()=>{selected=day.date;render(main)},day.date===d.date?'primary':'small'))));
    root.append(card([d.date,d.place,d.headline].filter(Boolean).join(' · '),spotPhoto(m.travel_photos?.['day:'+d.date]),paragraph(d.description),toolbar(btn('Foto della giornata',()=>coverEditor('day:'+d.date,d.place||d.headline),'small'),btn('Modifica giornata',()=>dayEdit(d),'small'),btn('+ Evento',()=>eventEdit(d,{},-1),'primary'))));
-   root.append(routeCard(d));
-   const timeline=el('div',{class:'travel-timeline'});root.append(timeline);
-   for(const [i,e] of d.events.entries()){
+   root.append(roadmapLocations(d));const destinations=suggestedDestinationCard(d);if(destinations)root.append(destinations);root.append(roadmapMap(d));const routeTools=el('details',{class:'card travel-card roadmap-tools'},[el('summary',{text:'Organizzazione e calcolo percorso'}),routeCard(d)]);root.append(routeTools,roadmapDirectory());const schedule=bookingSchedule(d);if(schedule)root.append(schedule);
+   const timeline=el('div',{class:'travel-timeline'});root.append(node('h2','roadmap-section-title','Programma della giornata'),timeline);
+   for(const [i,e] of orderedEvents(d.events||[])){
     const b=m.bookings.find(x=>x.id===e.bid),g=m.guides.find(x=>x.id===e.gid);
-    timeline.append(card([e.time,e.title].filter(Boolean).join(' · '),paragraph([e.type,e.warning?'ATTENZIONE':'',e.details].filter(Boolean).join(' · ')),toolbar(...(b?bookingDocs(b).map(a=>doc(a.file,a.label)):[]),b&&navLink(b),...(b?.locations||[]).map(locationNav),b&&safeLink(b.source,'Fonte'),b&&safeLink(b.extraLink,b.extraLabel||'Link'),g&&doc(g.doc,'PDF guida'),g&&btn('Guide',()=>{tab='guide';render(main)},'small'),btn('Modifica',()=>eventEdit(d,e,i),'small'))))
+    const docs=toolbar(...(b?bookingDocs(b).map(a=>doc(a.file,a.label)):[]),b&&safeLink(b.source,'Fonte'),b&&safeLink(b.extraLink,b.extraLabel||'Link'),g&&doc(g.doc,'PDF guida'),g&&btn('Guide',()=>{tab='guide';render(main)},'small'));
+    const fold=docs.childElementCount?el('details',{class:'roadmap-documents'},[el('summary',{text:'Documenti e guide'}),docs]):null;
+    timeline.append(card([e.time,b?.title||e.title].filter(Boolean).join(' · '),b?paragraph('Prenotazione collegata · '+(b.date||'')+' · '+(b.status||'')):null,paragraph([b&&e.title!==b.title?e.title:'',e.type,e.warning?'ATTENZIONE':'',e.details].filter(Boolean).join(' · ')),...(b?.locations||[]).map(locationLine),toolbar(b&&!(b.locations||[]).length?navLink(b):null,btn('Modifica',()=>eventEdit(d,e,i),'small')),fold))
    }
    const checks=card('Checklist');for(const [i,c] of d.checks.entries()){
     const cb=el('input',{type:'checkbox',checked:(st.checks[d.date]||[]).includes(i)});cb.addEventListener('change',()=>save(t=>{const a=new Set(t.state.checks[d.date]||[]);cb.checked?a.add(i):a.delete(i);t.state.checks[d.date]=[...a]}).catch(report));checks.append(el('label',{class:'rowtask'},[cb,c]))
    }
    checks.append(btn('+ Voce',()=>editor('Nuovo promemoria',[['text','Testo','']],v=>save(t=>t.manifest.days.find(x=>x.date===d.date).checks.push(v.text))),'small'));root.append(checks);
-   const notes=el('textarea',{class:'field',rows:'5','data-nextdo-day-note':'',value:st.notes[d.date]||''});root.append(card('Note della giornata',notes,btn('Salva note',()=>save(t=>{t.state.notes[d.date]=notes.value}).catch(report),'primary')));
+   const original=st.notes[d.date]||'',draft=dayNoteDrafts.get(d.date);
+   const notes=el('textarea',{class:'field',rows:'5','data-nextdo-day-note':'',value:draft?.text??original});
+   const hint=paragraph(draft?'Modifiche non salvate.':'');hint.setAttribute('aria-live','polite');
+   notes.addEventListener('input',()=>{
+    const base=dayNoteDrafts.get(d.date)?.base??original;
+    if(notes.value===original)dayNoteDrafts.delete(d.date);else dayNoteDrafts.set(d.date,{text:notes.value,base});
+    hint.textContent=dayNoteDrafts.has(d.date)?'Modifiche non salvate.':'';
+   });
+   const saveNote=btn('Salva note',async()=>{
+    if(busy||!trip)return;
+    const pending=dayNoteDrafts.get(d.date),text=notes.value;
+    if(pending&&pending.base!==(trip.state.notes[d.date]||'')&&!confirm('La nota salvata è cambiata su un altro dispositivo. Sostituirla con la tua bozza?'))return;
+    busy=true;notes.disabled=true;saveNote.disabled=true;
+    try{await save(t=>{t.state.notes[d.date]=text},()=>dayNoteDrafts.delete(d.date))}catch(e){report(e)}finally{busy=false;notes.disabled=false;saveNote.disabled=false}
+   },'primary');
+   root.append(card('Note della giornata',notes,hint,saveNote));
   }
  }
  function goBack(){
   if(busy)return true;
   if(section!=='trips'){if(section!=='home'){section='home';render(main);return true}return false}
   if(trip&&tab!=='panoramica'){
-   if(tab==='giornata'){
-    const note=main?.querySelector('#personal-content textarea[data-nextdo-day-note]');
-    if(note&&note.value!==(trip.state.notes[selected]||'')&&!confirm('Abbandonare le note non salvate?'))return true;
-   }
    tab='panoramica';render(main);return true;
   }
-  if(trip){trip=null;render(main);return true}
+  if(trip){if(canLeave()){trip=null;render(main)}return true}
   section='home';render(main);return true;
  }
  function openCreate(kind,day=''){
+  if(kind==='note')day='';
   if(busy||S.view!=='personal'||!main?.isConnected)return;
-  if(unlocked&&activeCreate){activeCreate(kind,day);return}
-  const note=main.querySelector('#personal-content textarea[data-nextdo-day-note]');
-  if(note&&trip&&note.value!==(trip.state.notes[selected]||'')&&!confirm('Abbandonare le note non salvate?'))return;
+  if(unlocked){editItem(kind,day?{due_at:day}:{},{stay:true});return}
   pendingCreate={kind,day};section='home';trip=null;render(main);
  }
- return {render,lock,suspend,goBack,openCreate,creationDay:()=>section==='home'&&unlocked?personalCalendarState?.day||'':'',isBusy:()=>busy};
+ async function personalResults(query,alerts=false){
+  if(busy||S.view!=='personal'||document.querySelector('.modalback'))return;
+  if(!unlocked){msg('Sblocca prima l’Area Personale con il PIN.',true);return}
+  const token=generation;
+  const {box,back}=modal(alerts?'Avvisi · Area Personale':'Ricerca · Area Personale');back.setAttribute('data-personal-modal','');
+  const results=el('div',{class:'search-results','aria-live':'polite'},[paragraph('Caricamento…')]);
+  box.append(paragraph(alerts?'Impegni urgenti, da verificare o in scadenza nei prossimi 7 giorni. Non è lo storico delle notifiche push.':'Titolo e descrizione, anche degli impegni completati.'),results,btn('Chiudi',()=>back.remove(),'small'));
+  try{
+   const data=await api(path+'/items');if(token!==generation||!back.isConnected||!unlocked)return;
+   const q=normalizedSearch(query);
+   const matches=data.items.filter(x=>alerts?x.kind!=='note'&&x.status!=='done'&&(x.status==='review'||x.priority==='urgent'||(x.due_at&&x.due_at.slice(0,10)<=dayOffset(6))):normalizedSearch(x.title+' '+x.description).includes(q));
+   results.replaceChildren(paragraph(matches.length+' risultati'));
+   for(const x of matches)results.append(el('button',{type:'button',class:'personal-item-row',onclick:()=>{back.remove();editItem(x.kind,x,{stay:true})}},[node('strong','',x.title),node('span','sub',fmt(x.due_at)+' · '+({todo:'Da fare',review:'Da verificare',done:'Completato'}[x.status]||x.status))]));
+  }catch(e){if(token===generation&&back.isConnected)results.replaceChildren(paragraph(e.message))}
+ }
+ return {render,lock,suspend,goBack,canLeave,openCreate,searchItems:q=>personalResults(q),showAlerts:()=>personalResults('',true),creationDay:()=>section==='home'&&unlocked?personalCalendarState?.day||'':'',isBusy:()=>busy};
 })();

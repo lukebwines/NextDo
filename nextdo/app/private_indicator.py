@@ -10,7 +10,7 @@ def ensure(c):
 
 def active(items,now,tz):
  for item in items:
-  if item["status"]=="done":continue
+  if item["status"]=="done" or item["kind"]=="note":continue
   if item.get("snoozed_until"):
    try:
     if datetime.fromisoformat(item["snoozed_until"]).replace(tzinfo=tz)>now:continue

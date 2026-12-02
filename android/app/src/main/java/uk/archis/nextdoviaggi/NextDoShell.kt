@@ -87,14 +87,14 @@ private fun StatusTile(label:String,icon:ImageVector,accent:Color,modifier:Modif
     }
 }
 @Composable
-internal fun NextDoDashboard(enabled:Boolean,connected:Boolean,hasOffline:Boolean,agenda:WorkAgenda?,workConnected:Boolean,workBusy:Boolean,workError:String,openWork:(String)->Unit,onDetail:(Long)->Unit,onRefresh:()->Unit,open:(NextDoArea)->Unit) {
+internal fun NextDoDashboard(enabled:Boolean,connected:Boolean,hasOffline:Boolean,agenda:WorkAgenda?,workConnected:Boolean,workBusy:Boolean,workError:String,openWork:(String)->Unit,onDetail:(Long)->Unit,onRefresh:()->Unit,onCreate:(String,String)->Unit,open:(NextDoArea)->Unit) {
     Text("La tua dashboard",fontSize=29.sp,fontWeight=FontWeight.ExtraBold,color=ShellWhite)
     Text(ItalianDateTime.date(LocalDate.now()),color=ShellMuted,fontSize=14.sp)
     Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
         OutlinedButton(onClick={openWork("week")},enabled=enabled,modifier=Modifier.weight(1f)) {
             Icon(Icons.Default.CalendarToday,null,Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
-            Text("Calendario")
+            Text("Agenda settimanale")
         }
         OutlinedButton(onClick={open(NextDoArea.TRIPS)},enabled=enabled,modifier=Modifier.weight(1f)) {
             Icon(Icons.Default.Flight,null,Modifier.size(18.dp))
@@ -103,15 +103,15 @@ internal fun NextDoDashboard(enabled:Boolean,connected:Boolean,hasOffline:Boolea
         }
     }
     agenda?.let { data ->
-        val todayCount=data.items.count { it.day==data.today }
+        val todayCount=data.items.count { it.kind!="note"&&it.day==data.today }
         TextButton(onClick={openWork("today")},enabled=enabled&&!workBusy) {
             Text(if(todayCount==0) "Agenda di oggi" else "Oggi · $todayCount impegni",color=WorkBlue)
         }
     }
-    if(MaterialTheme.colorScheme.primary==Color(0xFF68C9BC)&&agenda!=null){
+    if(agenda!=null){
         val today=runCatching{LocalDate.parse(agenda.today)}.getOrDefault(LocalDate.now())
-        EleganceCalendar(agenda.items.map{t->EleganceCalendarItem(t.day,t.title,t.kind,t.status=="review"){onDetail(t.id)}},today,enabled&&!workBusy)
-        EleganceWorkProgress(agenda,openWork,enabled&&!workBusy)
+        EleganceCalendar(agenda.items.filter{it.kind!="note"}.map{t->EleganceCalendarItem(t.day,t.title,t.kind,t.status=="review"){onDetail(t.id)}},today,enabled&&!workBusy,onCreate=if(agenda.canCreate)onCreate else null)
+        EleganceWorkProgress(agenda.copy(items=agenda.items.filter{it.kind!="note"}),openWork,enabled&&!workBusy)
     }
     ShellCard("Professionale","Agenda, scadenze e appuntamenti",Icons.Default.Work,WorkBlue,enabled,{open(NextDoArea.WORK)}) {
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)){
@@ -120,17 +120,17 @@ internal fun NextDoDashboard(enabled:Boolean,connected:Boolean,hasOffline:Boolea
         }
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)){
             StatusTile("Urgenti",Icons.Default.Warning,ShellSand,Modifier.weight(1f),agenda?.items?.count{it.urgent}?.toString()?:"—",enabled){openWork("urgent")}
-            StatusTile("Da verificare",Icons.Default.FactCheck,WorkBlue,Modifier.weight(1f),agenda?.items?.count{it.status=="review"}?.toString()?:"—",enabled){openWork("review")}
+            StatusTile("Da verificare",Icons.Default.FactCheck,WorkBlue,Modifier.weight(1f),agenda?.items?.count{it.kind!="note"&&it.status=="review"}?.toString()?:"—",enabled){openWork("review")}
         }
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)){
-            StatusTile("Da fare",Icons.Default.Checklist,WorkBlue,Modifier.weight(1f),agenda?.items?.count{it.status=="todo"}?.toString()?:"—",enabled){openWork("todo")}
-            StatusTile("Senza data",Icons.Default.EventBusy,ShellSand,Modifier.weight(1f),agenda?.items?.count{it.day.isBlank()}?.toString()?:"—",enabled){openWork("undated")}
+            StatusTile("Da fare",Icons.Default.Checklist,WorkBlue,Modifier.weight(1f),agenda?.items?.count{it.kind!="note"&&it.status=="todo"}?.toString()?:"—",enabled){openWork("todo")}
+            StatusTile("Senza data",Icons.Default.EventBusy,ShellSand,Modifier.weight(1f),agenda?.items?.count{it.kind!="note"&&it.day.isBlank()}?.toString()?:"—",enabled){openWork("undated")}
         }
         if(workError.isNotBlank())Text(workError,color=ShellSand,fontSize=12.sp)
         if(workConnected)TextButton(onClick=onRefresh,enabled=!workBusy&&enabled){Text("Aggiorna agenda")}
         Text(when{workBusy->"Aggiornamento agenda…";agenda!=null->"Ultima sincronizzazione: "+ItalianDateTime.dateTime(agenda.updated);workConnected->"Agenda non disponibile. Apri Lavoro per riprovare.";else->"Associa l’area professionale. I trattini non indicano assenza di impegni."},color=ShellMuted,fontSize=12.sp)
         agenda?.let{data->
-            val entries=orderedWork(data.items)
+            val entries=orderedWork(data.items.filter{it.kind!="note"})
             HorizontalDivider(color=ShellMuted.copy(alpha=.2f))
             Text("Attività aperte · "+entries.size,color=WorkBlue,fontWeight=FontWeight.Bold)
             if(entries.isEmpty())Text("Nessuna attività aperta",color=ShellMuted,fontSize=13.sp)
@@ -146,6 +146,7 @@ internal fun NextDoDashboard(enabled:Boolean,connected:Boolean,hasOffline:Boolea
             }
             if(entries.size>limit)TextButton(onClick={limit+=20}){Text("Mostra altre "+minOf(20,entries.size-limit)+" voci")}
         }
+        OutlinedButton(onClick={openWork("notes")},enabled=enabled,modifier=Modifier.fillMaxWidth()){Text("Note professionali",color=WorkBlue)}
         OutlinedButton(onClick={openWork("all")},enabled=enabled,modifier=Modifier.fillMaxWidth()){Text("Tutte le attività",color=WorkBlue)}
     }
     ShellCard("Personale","Il tuo spazio riservato",Icons.Default.Person,PrivateTeal,enabled,{open(NextDoArea.PERSONAL)}) {
@@ -160,7 +161,7 @@ internal fun NextDoDashboard(enabled:Boolean,connected:Boolean,hasOffline:Boolea
     }
 }
 @Composable
-internal fun PersonalLanding(enabled:Boolean,appearance:JSONObject?,connected:Boolean,problem:String,photoPending:Boolean,save:(JSONObject)->Unit,choosePhoto:()->Unit,uploadPhoto:()->Unit,items:List<JSONObject>?,openItems:(String)->Unit,alertsEnabled:Boolean,toggleAlerts:()->Unit,openTransfers:()->Unit,openTrips:()->Unit) {
+internal fun PersonalLanding(enabled:Boolean,appearance:JSONObject?,connected:Boolean,problem:String,photoPending:Boolean,save:(JSONObject)->Unit,choosePhoto:()->Unit,uploadPhoto:()->Unit,items:List<JSONObject>?,openItems:(String)->Unit,alertsEnabled:Boolean,toggleAlerts:()->Unit,openTransfers:()->Unit,editItem:(JSONObject)->Unit,openTrips:()->Unit) {
     val theme=appearance?.optString("theme","dark")?:"dark"
     val palette=appearance?.optString("palette","ocean")?:"ocean"
     val background=appearance?.optString("background","gradient")?:"gradient"
@@ -185,9 +186,10 @@ internal fun PersonalLanding(enabled:Boolean,appearance:JSONObject?,connected:Bo
         Triple("task","Attività e promemoria",Icons.Default.Checklist),
         Triple("deadline","Scadenze",Icons.Default.Event),
         Triple("appointment","Appuntamenti",Icons.Default.CalendarToday),
+        Triple("note","Note personali",Icons.Default.Description),
         Triple("trips","Viaggi",Icons.Default.Flight))){
         val subset=items?.filter{it.str("kind")==key&&it.str("status")!="done"}
-        val subtitle=if(key=="trips")"Itinerari, prenotazioni, PDF, guide e Diario di bordo" else subset?.let{it.size.toString()+" aperti · "+it.count{x->x.str("status")=="review"}+" da verificare"}?:"Agenda non disponibile"
+        val subtitle=if(key=="trips")"Itinerari, prenotazioni, PDF, guide e Diario di bordo" else subset?.let{if(key=="note")it.size.toString()+" note" else it.size.toString()+" aperti · "+it.count{x->x.str("status")=="review"}+" da verificare"}?:"Agenda non disponibile"
         Card(Modifier.fillMaxWidth(),shape=RoundedCornerShape(14.dp),colors=CardDefaults.cardColors(containerColor=cardColor)){
             Row(Modifier.fillMaxWidth().clickable(enabled=enabled){if(key=="trips")openTrips() else openItems(key)}.padding(12.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
                 Box(Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(start),contentAlignment=Alignment.Center){Icon(icon,null,tint=accent)}
@@ -196,10 +198,10 @@ internal fun PersonalLanding(enabled:Boolean,appearance:JSONObject?,connected:Bo
             }
         }
     }
-    if(MaterialTheme.colorScheme.primary==Color(0xFF68C9BC)&&items!=null&&!light){
+    if(items!=null&&connected){
         EleganceCalendar(items.filter{it.str("status")!="done"&&it.str("due_at").take(10).matches(Regex("[0-9]{4}-[0-9]{2}-[0-9]{2}"))}.map{x->
-            EleganceCalendarItem(x.str("due_at").take(10),x.str("title"),x.str("kind"),x.str("status")=="review"){openItems(x.str("kind"))}
-        },enabled=enabled)
+            EleganceCalendarItem(x.str("due_at").take(10),x.str("title"),x.str("kind"),x.str("status")=="review"){editItem(x)}
+        },enabled=enabled,onCreate={kind,day->editItem(JSONObject().put("kind",kind).put("due_at",day))},personal=true)
     }
     Card(colors=CardDefaults.cardColors(containerColor=cardColor),shape=RoundedCornerShape(18.dp)){
         Column(Modifier.fillMaxWidth().padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
@@ -240,10 +242,10 @@ internal fun PersonalLanding(enabled:Boolean,appearance:JSONObject?,connected:Bo
     TextButton(onClick=openTransfers,enabled=enabled&&connected){Text("Sposta / riclassifica impegni sul web",color=PrivateTeal)}
 }
 
-private val privateAgendaNames = mapOf("task" to "Attività e promemoria", "deadline" to "Scadenze", "appointment" to "Appuntamenti")
+private val privateAgendaNames = mapOf("task" to "Attività e promemoria", "deadline" to "Scadenze", "appointment" to "Appuntamenti", "note" to "Note personali")
 
 @Composable
-internal fun PrivateAgendaScreen(kind:String,items:List<JSONObject>?,appearance:JSONObject?,enabled:Boolean,problem:String,back:()->Unit,refresh:()->Unit,edit:(JSONObject)->Unit,complete:(JSONObject)->Unit){
+internal fun PrivateAgendaScreen(kind:String,items:List<JSONObject>?,appearance:JSONObject?,enabled:Boolean,problem:String,back:()->Unit,refresh:()->Unit,edit:(JSONObject)->Unit,complete:(JSONObject)->Unit,reschedule:(JSONObject)->Unit){
     val light=appearance?.optString("theme")=="light"
     val panel=if(light)Color.White else ShellPanel
     val ink=if(light)Color(0xFF172B3D) else ShellWhite
@@ -260,8 +262,8 @@ internal fun PrivateAgendaScreen(kind:String,items:List<JSONObject>?,appearance:
     if(problem.isNotBlank())Text(problem,color=ShellSand)
     if(items==null)Text("Agenda non disponibile. Verifica il collegamento a NextDo.",color=ShellMuted)
     else {
-        OutlinedTextField(query,{query=it},label={Text("Cerca impegni")},singleLine=true,modifier=Modifier.fillMaxWidth())
-        Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+        OutlinedTextField(query,{query=it},label={Text(if(kind=="note")"Cerca note" else "Cerca impegni")},singleLine=true,modifier=Modifier.fillMaxWidth())
+        if(kind!="note")Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
             for((value,label) in listOf("all" to "Tutti", "open" to "Aperti", "done" to "Completati")){
                 FilterChip(filter==value,{filter=value},{Text(label)})
             }
@@ -278,12 +280,16 @@ internal fun PrivateAgendaScreen(kind:String,items:List<JSONObject>?,appearance:
                 Row(Modifier.fillMaxWidth().padding(16.dp),verticalAlignment=Alignment.CenterVertically){
                     Column(Modifier.weight(1f)){
                         Text(item.str("title"),color=ink,fontWeight=FontWeight.Bold,fontSize=17.sp)
-                        Text(ItalianDateTime.dateTime(item.str("due_at")).takeIf{it.isNotBlank()&&it!="null"}?:"Senza data",color=muted,fontSize=13.sp)
-                        Text(status,color=accent,fontSize=12.sp)
+                        if(kind=="note")Text(item.str("description").take(160),color=muted,fontSize=13.sp)
+                        else {
+                            Text(ItalianDateTime.dateTime(item.str("due_at")).takeIf{it.isNotBlank()&&it!="null"}?:"Senza data",color=muted,fontSize=13.sp)
+                            Text(status,color=accent,fontSize=12.sp)
+                        }
+                        if(kind!="note"&&item.str("status")!="done"&&item.str("id").isNotBlank())TextButton(onClick={reschedule(item)},enabled=enabled){Text("Riprogramma",color=accent)}
                         if(item.str("recurrence") !in listOf("","none"))Text("Ricorrente",color=muted,fontSize=12.sp)
                         if(item.str("snoozed_until").let{it.isNotBlank()&&it!="null"})Text("Rinviato: "+ItalianDateTime.dateTime(item.str("snoozed_until")),color=muted,fontSize=12.sp)
                     }
-                    if(item.str("status")!="done"&&item.str("id").isNotBlank())IconButton(onClick={
+                    if(kind!="note"&&item.str("status")!="done"&&item.str("id").isNotBlank())IconButton(onClick={
                         complete(item)
                     },enabled=enabled){Icon(Icons.Default.Check,"Completa",tint=accent)}
                     Icon(Icons.Default.ChevronRight,"Apri",tint=accent)
@@ -296,13 +302,15 @@ internal fun PrivateAgendaScreen(kind:String,items:List<JSONObject>?,appearance:
 @Composable
 internal fun PrivateItemEditor(item:JSONObject,appearance:JSONObject?,enabled:Boolean,error:String,save:(String,JSONObject)->Unit,delete:(String)->Unit,snooze:(String,Int)->Unit,attachments:@Composable ()->Unit,close:()->Unit){
     val kind=item.str("kind")
+    val isNote=kind=="note"
+    val quick=item.optBoolean("_quick_reschedule")
     val light=appearance?.optString("theme")=="light"
     var remove by remember(item){mutableStateOf(false)}
     val id=item.optString("id","")
     var title by remember(item){mutableStateOf(item.str("title"))}
     var desc by remember(item){mutableStateOf(item.str("description"))}
     var type by remember(item){mutableStateOf(item.str("kind").ifBlank{kind})}
-    var day by remember(item){mutableStateOf(if(id.isBlank()&&kind!="task")LocalDate.now().toString() else item.str("due_at").takeIf{it!="null"}.orEmpty().take(10))}
+    var day by remember(item){mutableStateOf(item.str("due_at").takeIf{it!="null"}.orEmpty().take(10).ifBlank{if(id.isBlank()&&kind!="task"&&!isNote)LocalDate.now().toString() else ""})}
     var time by remember(item){mutableStateOf(item.str("due_at").takeIf{it.length>=16}.orEmpty().drop(11).take(5))}
     var status by remember(item){mutableStateOf(item.str("status").ifBlank{"todo"})}
     var priority by remember(item){mutableStateOf(item.str("priority").ifBlank{"normal"})}
@@ -310,18 +318,25 @@ internal fun PrivateItemEditor(item:JSONObject,appearance:JSONObject?,enabled:Bo
     val reviewedUndated=id.isNotBlank()&&item.str("status") in listOf("review","done")&&item.str("due_at").let{it.isBlank()||it=="null"}
     val validDate=day.isBlank()||runCatching{LocalDate.parse(day);true}.getOrDefault(false)
     val validTime=time.isBlank()||(day.isNotBlank()&&runCatching{java.time.LocalTime.parse(time);time.length==5}.getOrDefault(false))
-    val creationTitle=when(kind){"deadline"->"Nuova scadenza";"appointment"->"Nuovo appuntamento";else->"Nuova attività o promemoria"}
+    val creationTitle=when(kind){"note"->"Nuova nota personale";"deadline"->"Nuova scadenza";"appointment"->"Nuovo appuntamento";else->"Nuova attività o promemoria"}
     var advanced by remember(item){mutableStateOf(id.isNotBlank())}
-    AlertDialog(onDismissRequest={if(enabled)close()},title={Text(if(id.isBlank())creationTitle else "Modifica impegno")},text={
+    val initialDay=remember(item){day}
+    val initialTime=remember(item){time}
+    val changed=title!=item.str("title")||desc!=item.str("description")||type!=kind||day!=initialDay||time!=initialTime||status!=item.str("status").ifBlank{"todo"}||priority!=item.str("priority").ifBlank{"normal"}||recurrence!=item.str("recurrence").ifBlank{"none"}
+    var discard by remember(item){mutableStateOf(false)}
+    val cancel:()->Unit={if(enabled){if(changed)discard=true else close()}}
+    AlertDialog(onDismissRequest=cancel,title={Text(if(quick)"Riprogramma impegno" else if(id.isBlank())creationTitle else if(isNote)"Modifica nota personale" else "Modifica impegno")},text={
         Column(Modifier.heightIn(max=470.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
-            OutlinedTextField(title,{title=it},label={Text("Titolo")},singleLine=true,enabled=enabled,modifier=Modifier.fillMaxWidth())
-            DateField("Data",day,{day=it;if(it.isBlank())time=""},enabled=enabled,clearable=type=="task"||status=="review"||(status=="done"&&reviewedUndated),appearance=PickerAppearance(light,appearance?.optString("palette").orEmpty()))
-            TimeField("Ora facoltativa",time,{time=it},enabled=enabled&&day.isNotBlank(),appearance=PickerAppearance(light,appearance?.optString("palette").orEmpty()))
+            if(quick)Text(title) else OutlinedTextField(title,{title=it},label={Text("Titolo")},singleLine=true,enabled=enabled,modifier=Modifier.fillMaxWidth())
+            if(isNote)OutlinedTextField(desc,{desc=it},label={Text("Testo della nota")},minLines=5,enabled=enabled,modifier=Modifier.fillMaxWidth())
+            if(!isNote)DateField("Data",day,{day=it;if(it.isBlank())time=""},enabled=enabled,clearable=!quick&&(type=="task"||status=="review"||(status=="done"&&reviewedUndated)),appearance=PickerAppearance(light,appearance?.optString("palette").orEmpty()))
+            if(!isNote)TimeField("Ora facoltativa",time,{time=it},enabled=enabled&&day.isNotBlank(),appearance=PickerAppearance(light,appearance?.optString("palette").orEmpty()))
             if(error.isNotBlank())Text(error,color=MaterialTheme.colorScheme.error)
-            if(id.isNotBlank())attachments()
-            TextButton(onClick={advanced=!advanced}){Text(if(advanced)"Nascondi impostazioni avanzate" else "Impostazioni avanzate")}
-            if(advanced){
-            for((k,label) in privateAgendaNames)FilterChip(selected=type==k,onClick={type=k},label={Text(label)},enabled=enabled)
+            if(id.isNotBlank()&&!quick)attachments()
+            if(isNote&&id.isNotBlank())TextButton(onClick={remove=true},enabled=enabled){Text("Elimina nota")}
+            if(!isNote&&!quick)TextButton(onClick={advanced=!advanced}){Text(if(advanced)"Nascondi impostazioni avanzate" else "Impostazioni avanzate")}
+            if(!isNote&&!quick&&advanced){
+            for((k,label) in privateAgendaNames.filterKeys{it!="note"})FilterChip(selected=type==k,onClick={type=k},label={Text(label)},enabled=enabled)
             if(type=="task"&&day.isNotBlank()){
                 Text("Ripetizione")
                 for((k,label) in listOf("none" to "Mai","daily" to "Ogni giorno","weekly" to "Ogni settimana","monthly" to "Ogni mese","yearly" to "Ogni anno"))FilterChip(selected=recurrence==k,onClick={recurrence=k},label={Text(label)})
@@ -336,9 +351,11 @@ internal fun PrivateItemEditor(item:JSONObject,appearance:JSONObject?,enabled:Bo
             if(id.isNotBlank())TextButton(onClick={remove=true},enabled=enabled){Text("Elimina")}
             }
         }
-    },confirmButton={TextButton(enabled=enabled&&title.isNotBlank()&&validDate&&validTime&&(type=="task"||status=="review"||day.isNotBlank()||(status=="done"&&reviewedUndated)),onClick={
-        val due=ItalianDateTime.storedDue(item.str("due_at"),day,time)?:JSONObject.NULL
-        save(id,JSONObject().put("title",title).put("description",desc).put("kind",type).put("due_at",due).put("status",status).put("priority",priority).put("recurrence",if(type=="task"&&day.isNotBlank())recurrence else "none").put("expected_due",item.opt("due_at")?:JSONObject.NULL))
-    }){Text(if(item.str("status")=="review"&&status=="done")"Conferma e completa" else if(item.str("status")=="review"&&status=="todo")"Conferma" else "Salva")}},dismissButton={TextButton(onClick=close,enabled=enabled){Text("Annulla")}})
+    },confirmButton={TextButton(enabled=enabled&&title.isNotBlank()&&validDate&&validTime&&(if(quick)day.isNotBlank() else isNote||type=="task"||status=="review"||day.isNotBlank()||(status=="done"&&reviewedUndated)),onClick={
+        val due=if(isNote)JSONObject.NULL else ItalianDateTime.storedDue(item.str("due_at"),day,time)?:JSONObject.NULL
+        if(quick)save(id,JSONObject().put("due_at",due).put("expected_due",item.opt("due_at")?:JSONObject.NULL))
+        else save(id,JSONObject().put("title",title).put("description",desc).put("kind",type).put("due_at",due).put("status",status).put("priority",priority).put("recurrence",if(type=="task"&&day.isNotBlank())recurrence else "none").put("expected_due",item.opt("due_at")?:JSONObject.NULL))
+    }){Text(if(quick)"Salva nuova data" else if(item.str("status")=="review"&&status=="done")"Conferma e completa" else if(item.str("status")=="review"&&status=="todo")"Conferma" else "Salva")}},dismissButton={TextButton(onClick=cancel,enabled=enabled){Text("Annulla")}})
+    if(discard)AlertDialog(onDismissRequest={discard=false},title={Text("Annullare le modifiche?")},text={Text("Le modifiche non salvate andranno perse.")},confirmButton={TextButton(onClick={discard=false;close()}){Text("Abbandona")}},dismissButton={TextButton(onClick={discard=false}){Text("Continua")}})
     if(remove)AlertDialog(onDismissRequest={remove=false},title={Text("Eliminare l'impegno?")},confirmButton={TextButton(onClick={remove=false;delete(id);close()},enabled=enabled){Text("Elimina")}},dismissButton={TextButton(onClick={remove=false}){Text("Annulla")}})
 }

@@ -353,3 +353,5 @@ body:not(.elegance-dynamic) .travel-overview-actions>.travel-card:nth-child(2),b
 .calendar-cell-add .ico{width:16px;height:16px}
 .calendar-day-detail h2:focus{outline:none}
 @media(max-width:650px){.calendar-cell-head{flex-direction:column;gap:0}.calendar-cell-add{display:none}.interactive-calendar-grid .calendar-day-count{min-height:1em}}
+
+.search-results{display:flex;flex-direction:column;gap:8px;margin-block:12px;min-width:0}.search-results .calendar-event-title{width:100%;border-bottom:1px solid var(--stroke);padding:10px 0}.search-results .personal-item-row{min-width:0;overflow-wrap:anywhere}

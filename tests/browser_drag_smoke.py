@@ -3,6 +3,7 @@
 Runs only with Playwright installed. Uses a temporary database and synthetic
 users; does not touch the Home Assistant installation or real user records.
 """
+import io
 import os
 import socket
 import subprocess
@@ -11,6 +12,7 @@ import tempfile
 import time
 from pathlib import Path
 from datetime import date,timedelta
+from PIL import Image
 from urllib.request import urlopen
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -75,6 +77,10 @@ def main():
   trip_end=trip_start+timedelta(days=8)
   weather_trip=check(client.post('/api/personal/trips',headers=headers,json={
    'title':'Synthetic weather compact','start':trip_start.isoformat(),'end':trip_end.isoformat()}))
+  trip_url='/api/personal/trips/'+weather_trip['id']
+  schedule_data=check(client.get(trip_url))
+  schedule_data['manifest']['bookings'].append({'id':'synthetic-hotel','title':'Synthetic hotel roadmap','kind':'hotel','date':trip_start.isoformat()+' - '+(trip_start+timedelta(days=1)).isoformat(),'price':'EUR 120,50','place':'Synthetic address','lines':[],'fields':[],'locations':[{'id':'synthetic-location','label':'Synthetic hotel GPS','address':'Synthetic address','lat':45.0,'lon':10.0}]})
+  check(client.put(trip_url,headers=headers,json=schedule_data))
   place={'label':'Synthetic city, Test region','latitude':12.34,'longitude':34.56}
   check(client.post('/api/personal/trips/'+weather_trip['id']+'/weather-preference',headers=headers,json=place))
   check(client.post('/api/personal/lock',headers=headers))
@@ -146,6 +152,24 @@ def main():
      dashboard_page.locator('.archive-results .rowtask',has_text='Dashboard completed appointment').wait_for()
      assert dashboard_page.locator('.archive-results .rowtask',has_text='Dashboard deadline review').count()==1
      assert dashboard_page.locator('.archive-results .rowtask').count()==2
+     with appmod.conn() as db:
+      uid=db.execute("SELECT id FROM users WHERE username='admin'").fetchone()[0]
+      db.executemany("INSERT INTO tasks(title,owner_id,scope,kind,status) VALUES(?,?,'personal','task','todo')",[(f'Paged synthetic {i:03d}',uid) for i in range(511)])
+     dashboard_page.get_by_role('button',name='Aggiorna dati',exact=True).click()
+     dashboard_page.get_by_role('button',name='Attività e scadenze',exact=True).click()
+     dashboard_page.get_by_label('Cerca attività',exact=True).fill('Paged synthetic')
+     dashboard_page.get_by_text('511 elementi',exact=True).wait_for()
+     assert dashboard_page.locator('main .rowtask',has_text='Paged synthetic').count()==50
+     dashboard_page.get_by_role('button',name='Successiva →',exact=True).click()
+     assert dashboard_page.get_by_text('Pagina 2 di 11',exact=True).is_visible()
+     dashboard_page.get_by_role('button',name='Aggiorna dati',exact=True).click()
+     dashboard_page.get_by_text('Pagina 2 di 11',exact=True).wait_for()
+     dashboard_page.get_by_label('Cerca attività',exact=True).fill('Paged synthetic 510')
+     assert dashboard_page.locator('main .rowtask',has_text='Paged synthetic 510').count()==1
+     with appmod.conn() as db:
+      db.execute("DELETE FROM tasks WHERE title LIKE 'Paged synthetic %'")
+     dashboard_page.get_by_role('button',name='Aggiorna dati',exact=True).click()
+     dashboard_page.get_by_text('0 elementi',exact=True).wait_for()
      dashboard_page.get_by_role('button',name='Impostazioni',exact=True).click()
      # Elegance is opt-in; toggling must preserve data and survive reload.
      style=dashboard_page.get_by_label('Stile grafico',exact=True)
@@ -181,13 +205,49 @@ def main():
      assert dashboard_page.locator('.bento-later',has_text='Dashboard later synthetic').count()==1
      assert dashboard_page.locator('.dashboard-work').count()==0
      assert dashboard_page.locator('.mini-day').count()==42
+     dashboard_page.locator('.extract-action').click()
+     extract_dialog=dashboard_page.get_by_role('dialog',name='Incolla nota e rileva scadenze')
+     extract_dialog.locator('textarea').fill('Scadenza sintetica da verificare')
+     dashboard_page.once('dialog',lambda dialog:dialog.dismiss())
+     extract_dialog.get_by_role('button',name='Annulla',exact=True).click()
+     assert extract_dialog.is_visible()
+     dashboard_page.route('**/api/extract',lambda route:route.fulfill(json={'title':'Scadenza sintetica','description':'Fonte sintetica','detected_dates':['2030-05-04'],'priority':'normal'}))
+     extract_dialog.get_by_role('button',name='Analizza testo').click()
+     proposed=dashboard_page.get_by_role('dialog',name='Nuova scadenza / attività')
+     proposed.wait_for()
+     proposed_due=proposed.locator('input[name="due_at"]')
+     assert proposed_due.get_attribute('type')=='date'
+     assert proposed_due.input_value()=='2030-05-04'
+     proposed.get_by_role('button',name='Annulla',exact=True).click()
+     proposed.wait_for(state='detached')
+     dashboard_page.unroute('**/api/extract')
      dashboard_page.locator('.metric-tomorrow').click()
      assert dashboard_page.locator('.rowtask',has_text='Dashboard tomorrow synthetic').count()==1
      assert dashboard_page.locator('.rowtask',has_text='Dashboard today synthetic').count()==0
      dashboard_page.get_by_role('button',name='Dashboard',exact=True).click()
      dashboard_page.locator('.mini-day.today').click()
-     assert dashboard_page.locator('.rowtask',has_text='Dashboard today synthetic').count()==1
-     assert dashboard_page.locator('.rowtask',has_text='Dashboard tomorrow synthetic').count()==0
+     cal=dashboard_page.locator('.interactive-calendar')
+     assert cal.get_by_label('Vista calendario').input_value()=='day'
+     assert cal.get_by_label('Vai alla data').input_value()==date.today().isoformat()
+     assert cal.locator('.calendar-event-row',has_text='Dashboard today synthetic').count()==1
+     assert cal.locator('.calendar-event-row',has_text='Dashboard tomorrow synthetic').count()==0
+     cal.get_by_role('button',name='Apri agenda del giorno').click()
+     dashboard_page.get_by_role('button',name='← Torna al calendario').click()
+     assert cal.get_by_label('Vai alla data').input_value()==date.today().isoformat()
+     cal.get_by_role('button',name='Nuova nota',exact=True).click()
+     dirty=dashboard_page.get_by_role('dialog',name='Nuova nota')
+     dirty.get_by_label('Titolo *').fill('Unsaved synthetic')
+     dashboard_page.once('dialog',lambda dialog:dialog.dismiss())
+     dirty.get_by_role('button',name='Annulla',exact=True).click()
+     assert dirty.is_visible()
+     dashboard_page.once('dialog',lambda dialog:dialog.accept())
+     dirty.get_by_role('button',name='Annulla',exact=True).click()
+     dirty.wait_for(state='detached')
+     dashboard_page.get_by_label('Cerca impegni professionali').fill('Dashboard private note')
+     dashboard_page.get_by_label('Cerca impegni professionali').press('Enter')
+     search_dialog=dashboard_page.get_by_role('dialog',name='Ricerca · Area Professionale')
+     search_dialog.get_by_role('button',name='Dashboard private note',exact=False).wait_for()
+     search_dialog.get_by_role('button',name='Chiudi',exact=True).click()
      dashboard_page.get_by_role('button',name='Impostazioni',exact=True).click()
      dashboard_page.locator('.settings-link',has_text='Profilo e preferenze').click()
      assert dashboard_page.locator('.settings-content',has_text='Il mio profilo').count()==1
@@ -340,6 +400,70 @@ def main():
      personal_dialog.wait_for(state='detached')
      weather_page.get_by_role('button',name='Apri Viaggi',exact=True).click()
      weather_page.get_by_role('button',name='Apri viaggio Synthetic weather compact',exact=True).click()
+     weather_page.locator('.weather-widget').wait_for()
+     weather_page.get_by_label('Cerca impegni personali').fill('Private calendar synthetic')
+     weather_page.get_by_label('Cerca impegni personali').press('Enter')
+     search_dialog=weather_page.get_by_role('dialog',name='Ricerca · Area Personale')
+     search_dialog.get_by_role('button',name='Private calendar synthetic',exact=False).wait_for()
+     search_dialog.get_by_role('button',name='Chiudi',exact=True).click()
+     weather_page.get_by_role('button',name='Crea impegno',exact=True).click()
+     weather_page.get_by_role('dialog',name='Crea impegno · Area Personale').get_by_role('button',name='Nuova attività o promemoria').click()
+     personal_dialog.get_by_label('Titolo',exact=True).fill('Created while in trip')
+     personal_dialog.get_by_role('button',name='Salva',exact=True).click()
+     personal_dialog.wait_for(state='detached')
+     assert weather_page.locator('.weather-widget').is_visible()
+     weather_page.get_by_role('button',name='+ Prenotazione',exact=True).click()
+     booking_dialog=weather_page.get_by_role('dialog',name='Prenotazione',exact=True)
+     booking_dialog.locator('input[name="title"]').fill('Prenotazione sintetica non salvata')
+     weather_page.once('dialog',lambda dialog:dialog.dismiss())
+     booking_dialog.get_by_role('button',name='Annulla',exact=True).click()
+     assert booking_dialog.is_visible()
+     assert booking_dialog.locator('input[name="title"]').input_value()=='Prenotazione sintetica non salvata'
+     weather_page.once('dialog',lambda dialog:dialog.accept())
+     booking_dialog.get_by_role('button',name='Annulla',exact=True).click()
+     booking_dialog.wait_for(state='detached')
+     weather_page.get_by_role('button',name='Roadmap',exact=True).click()
+     weather_page.get_by_role('heading',name='Destinazioni dalle prenotazioni',exact=True).wait_for()
+     weather_page.get_by_role('heading',name='Prenotazioni della giornata',exact=True).wait_for()
+     weather_page.get_by_role('heading',name='Synthetic hotel roadmap',exact=True).wait_for()
+     assert 'Check-in' in weather_page.locator('.travel-card',has=weather_page.get_by_role('heading',name='Synthetic hotel roadmap',exact=True)).last.inner_text()
+     weather_page.get_by_role('button',name='Aggiungi alla sequenza',exact=True).click()
+     weather_page.locator('.roadmap-stops').get_by_role('heading',name='1. Synthetic hotel GPS',exact=True).wait_for()
+     weather_page.locator('.roadmap-map > summary').click()
+     assert weather_page.locator('.roadmap-map svg').is_visible()
+     assert weather_page.locator('.roadmap-map svg text').first.text_content()=='1'
+     # The map stays local until the user explicitly accepts the tile request.
+     tile_requests=[]
+     tile_image=io.BytesIO()
+     Image.new('RGB',(768,768),(220,230,238)).save(tile_image,format='PNG')
+     tile_png=tile_image.getvalue()
+     def fake_map_tile(route):
+      tile_requests.append(route.request.url)
+      route.fulfill(status=200,content_type='image/png',body=tile_png)
+     weather_page.route('**/api/personal/trips/*/timeline/map/*/*/*',fake_map_tile)
+     map_load=weather_page.locator('.roadmap-map').get_by_role('button',name='Carica cartografia Geoapify',exact=True)
+     weather_page.once('dialog',lambda dialog:dialog.dismiss())
+     map_load.click()
+     assert tile_requests==[]
+     weather_page.once('dialog',lambda dialog:dialog.accept())
+     map_load.click()
+     weather_page.get_by_text('Geoapify · © OpenMapTiles · © OpenStreetMap contributors',exact=True).wait_for()
+     assert len(tile_requests)==1
+     weather_page.unroute('**/api/personal/trips/*/timeline/map/*/*/*',fake_map_tile)
+     for width in (390,360):
+      weather_page.set_viewport_size({'width':width,'height':844})
+      assert weather_page.locator('.roadmap-next').is_visible()
+      assert weather_page.locator('.roadmap-map svg').is_visible()
+      assert weather_page.evaluate('document.documentElement.scrollWidth <= window.innerWidth+1')
+     weather_page.set_viewport_size({'width':1365,'height':930})
+     weather_page.get_by_role('button',name='Budget',exact=True).click()
+     weather_page.get_by_role('heading',name='Importi delle prenotazioni da riconciliare',exact=True).wait_for()
+     weather_page.get_by_role('button',name='Registra importo',exact=True).click()
+     expense_dialog=weather_page.get_by_role('dialog',name='Ricevuta / spesa')
+     assert expense_dialog.locator('input[name="amount"]').input_value()=='120.50'
+     expense_dialog.get_by_role('button',name='Annulla',exact=True).click()
+     expense_dialog.wait_for(state='detached')
+     weather_page.get_by_role('button',name='Panoramica',exact=True).click()
      card=weather_page.locator('.weather-widget')
      card.locator('.weather-temperature',has_text='13°C').wait_for()
      assert card.locator('.weather-compact-day').count()==5
@@ -396,6 +520,15 @@ def main():
      page.get_by_role('button',name='Attivi',exact=True).click()
      page.locator('.project-list-row',has_text='Synthetic team project').click()
      assert page.locator('.kanban-board').count()==1
+     page.get_by_role('button',name='Crea impegno',exact=True).click()
+     chooser=page.get_by_role('dialog',name='Crea impegno · Area Professionale')
+     assert chooser.get_by_text('Progetto: Synthetic team project').is_visible()
+     chooser.get_by_role('button',name='Nuova scadenza / attività',exact=True).click()
+     context_dialog=page.get_by_role('dialog',name='Nuova scadenza / attività')
+     assert context_dialog.locator('select[name="scope"]').input_value()=='project'
+     assert context_dialog.locator('select[name="project_id"]').input_value()==str(pid)
+     page.keyboard.press('Escape')
+     context_dialog.wait_for(state='detached')
      page.get_by_role('button',name='Torna ai progetti').click()
      assert page.locator('.project-list-row').count()==2
      assert page.locator('.kanban-board').count()==0

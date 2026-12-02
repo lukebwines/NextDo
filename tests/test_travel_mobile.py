@@ -276,3 +276,96 @@ def test_offline_expense_queue_idempotency(tmp_path):
  r=c.post(url+"/expenses/sync",headers=s,json=body);assert r.json()["revision"]==2 and r.json()["manifest"]["expenses"]==[]
  assert c.post(url+"/expenses/sync",headers=s,json={"entries":[{"id":"b"*32,"fields":{"title":"Bad","amount":"-1","currency":"EUR"}}]}).status_code==400
  c.close()
+
+
+def test_roadmap_progress_shared(tmp_path):
+ from app.personal_trips import resolve_route_point
+ c,h=init(tmp_path);p="/api/personal";mobile="/api/mobile/v1"
+ assert c.post(p+"/unlock",headers=h,json={"pin":"123456","confirm":"123456"}).status_code==200
+ raw,m=sample()
+ assert c.post(p+"/trips/import",headers=h,files={"file":("test.zip",raw,"application/zip")}).status_code==200
+ url=p+"/trips/"+m["trip"]["id"]
+ data=c.get(url).json()
+ loc={"id":"hotel-location","label":"Synthetic destination","lat":45.0,"lon":10.0}
+ data["manifest"]["bookings"][0]["locations"]=[loc]
+ day=data["manifest"]["days"][0]
+ day["route_points"]=[{**loc,"id":"roadmap-point","booking_id":"hotel-test","location_id":"hotel-location"}]
+ assert c.put(url,headers=h,json=data).status_code==200
+ code=c.post(p+"/mobile/pair",headers=h).json()["code"]
+ device=c.post(mobile+"/pair",json={"code":code}).json()
+ dev={"Authorization":"Bearer "+device["device_token"]}
+ s={"Authorization":"Bearer "+c.post(mobile+"/unlock",headers=dev,json={"pin":"123456"}).json()["session_token"]}
+ endpoint=mobile+"/trips/"+m["trip"]["id"]+"/roadmap-progress"
+ payload={"revision":1,"date":day["date"],"id":"roadmap-point","reached":True}
+ assert c.post(endpoint,headers=dev,json=payload).status_code==401
+ assert c.post(endpoint,headers=s,json={**payload,"reached":"true"}).status_code==400
+ response=c.post(endpoint,headers=s,json=payload)
+ assert response.status_code==200,response.text
+ assert c.post(endpoint,headers=s,json=payload).status_code==409
+ updated=c.get(url).json()
+ assert updated["manifest"]["days"][0]["route_points"][0]["reached"] is True
+ updated["manifest"]["bookings"][0]["locations"][0]["lat"]=46.0
+ assert c.put(url,headers=h,json=updated).status_code==200
+ saved=c.get(url).json()["manifest"]
+ point=saved["days"][0]["route_points"][0]
+ assert resolve_route_point(saved,point)["lat"]==46.0
+ saved["bookings"][0]["locations"]=[]
+ assert resolve_route_point(saved,point) is None
+ # Exercise the mobile editor using current persisted data, not the mutated local snapshot.
+ edit_url=mobile+"/trips/"+m["trip"]["id"]+"/roadmap-edit"
+ data=c.get(url).json()
+ data["manifest"]["bookings"][0]["locations"].append({"id":"second-location","label":"Second synthetic destination","lat":47.0,"lon":11.0})
+ assert c.put(url,headers=h,json=data).status_code==200
+ args={"revision":4,"date":day["date"],"action":"add","booking_id":"hotel-test","location_id":"second-location"}
+ assert c.post(edit_url,headers=dev,json=args).status_code==401
+ added=c.post(edit_url,headers=s,json=args)
+ assert added.status_code==200,added.text
+ points=added.json()["manifest"]["days"][0]["route_points"]
+ assert len(points)==2 and points[1]["location_id"]=="second-location"
+ assert c.post(edit_url,headers=s,json=args).status_code==409
+ assert c.post(edit_url,headers=s,json={**args,"revision":5}).status_code==409
+ move={"revision":5,"date":day["date"],"action":"move","id":points[1]["id"],"delta":-1}
+ moved=c.post(edit_url,headers=s,json=move)
+ assert moved.status_code==200,moved.text
+ assert moved.json()["manifest"]["days"][0]["route_points"][0]["id"]==points[1]["id"]
+ assert c.post(edit_url,headers=s,json={**move,"revision":6}).status_code==400
+ removed=c.post(edit_url,headers=s,json={"revision":6,"date":day["date"],"action":"remove","id":points[1]["id"]})
+ assert removed.status_code==200,removed.text
+ result=c.get(url).json()["manifest"]
+ assert len(result["days"][0]["route_points"])==1
+ assert len(result["bookings"][0]["locations"])==2
+ c.close()
+
+
+def test_reconcile_booking_preserves_legacy_data(tmp_path):
+ c,h=init(tmp_path);p="/api/personal";mobile="/api/mobile/v1"
+ assert c.post(p+"/unlock",headers=h,json={"pin":"123456","confirm":"123456"}).status_code==200
+ raw,m=sample()
+ assert c.post(p+"/trips/import",headers=h,files={"file":("test.zip",raw,"application/zip")}).status_code==200
+ url=p+"/trips/"+m["trip"]["id"]
+ data=c.get(url).json()
+ data["manifest"]["days"][0]["events"].append({"title":"Legacy hotel placeholder","details":"Original note"})
+ data["manifest"]["expenses"]=[{"title":"Existing payment","amount":"25.50","currency":"EUR","status":"Pagata"}]
+ assert c.put(url,headers=h,json=data).status_code==200
+ code=c.post(p+"/mobile/pair",headers=h).json()["code"]
+ device=c.post(mobile+"/pair",json={"code":code}).json()
+ dev={"Authorization":"Bearer "+device["device_token"]}
+ s={"Authorization":"Bearer "+c.post(mobile+"/unlock",headers=dev,json={"pin":"123456"}).json()["session_token"]}
+ endpoint=mobile+"/trips/"+m["trip"]["id"]+"/reconcile-booking"
+ args={"revision":1,"kind":"event","index":1,"date":"2027-01-01","booking_id":"hotel-test"}
+ assert c.post(endpoint,headers=dev,json=args).status_code==401
+ assert c.post(endpoint,headers=s,json={**args,"booking_id":"missing"}).status_code==404
+ assert c.post(endpoint,headers=s,json={**args,"index":0}).status_code==409
+ result=c.post(endpoint,headers=s,json=args)
+ assert result.status_code==200,result.text
+ event=result.json()["manifest"]["days"][0]["events"][1]
+ assert event=={"title":"Legacy hotel placeholder","details":"Original note","bid":"hotel-test"}
+ assert c.post(endpoint,headers=s,json=args).status_code==409
+ expense={"revision":2,"kind":"expense","index":0,"booking_id":"hotel-test"}
+ result=c.post(endpoint,headers=s,json=expense)
+ assert result.status_code==200,result.text
+ assert result.json()["manifest"]["expenses"]==[{"title":"Existing payment","amount":"25.50","currency":"EUR","status":"Pagata","booking_id":"hotel-test"}]
+ assert c.post(endpoint,headers=s,json={**expense,"revision":3}).status_code==409
+ assert c.get(url).json()["manifest"]==result.json()["manifest"]
+ assert c.get(url+"/documents/test.pdf").content==b"%PDF-synthetic"
+ c.close()

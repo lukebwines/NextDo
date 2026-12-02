@@ -181,6 +181,67 @@ def register(app,*,db,mutex,conn,allowed,ph,load,read_archive,save,new_manifest,
  def mobile_templates(req:Request):
   owner=auth(req)["owner"]
   with db() as c:return {"templates":template_catalog(c,owner)}
+ @app.post("/api/mobile/v1/trips/{tid}/reconcile-booking")
+ def reconcile_booking(tid:str,req:Request,b:dict):
+  rev=b.get("revision");kind=b.get("kind");idx=b.get("index");bid=b.get("booking_id")
+  if type(rev)!=int or type(idx)!=int or idx<0 or kind not in ("event","expense") or not isinstance(bid,str):fail(400,"Collegamento non valido")
+  with db() as c:
+   owner=auth(req)["owner"];r=load(c,owner,tid)
+   if r["revision"]!=rev:fail(409,"Il viaggio è stato modificato: ricaricare")
+   m,state,files=read_archive(r["archive"])
+   if not any(x.get("id")==bid for x in m.get("bookings",[])):fail(404,"Prenotazione non trovata")
+   if kind=="event":
+    day=next((d for d in m.get("days",[]) if d["date"]==b.get("date")),None)
+    if day is None:fail(404,"Giornata non trovata")
+    rows=day.get("events",[]);key="bid"
+   else:rows=m.get("expenses",[]);key="booking_id"
+   if idx>=len(rows):fail(404,"Voce non trovata")
+   if rows[idx].get(key):fail(409,"Voce già collegata")
+   rows[idx][key]=bid
+   revision=save(c,owner,m,state,files,rev)
+   return {"revision":revision,"manifest":m,"state":state,"templates":template_catalog(c,owner)}
+ @app.post("/api/mobile/v1/trips/{tid}/roadmap-edit")
+ def roadmap_edit(tid:str,req:Request,b:dict):
+  rev=b.get("revision");action=b.get("action")
+  if type(rev)!=int or action not in ("add","move","remove"):fail(400,"Modifica Roadmap non valida")
+  with db() as c:
+   owner=auth(req)["owner"];r=load(c,owner,tid)
+   if r["revision"]!=rev:fail(409,"Il viaggio è stato modificato: ricaricare")
+   m,state,files=read_archive(r["archive"])
+   day=next((d for d in m.get("days",[]) if d["date"]==b.get("date")),None)
+   if day is None:fail(404,"Giornata non trovata")
+   points=day.setdefault("route_points",[])
+   if action=="add":
+    booking=next((x for x in m.get("bookings",[]) if x.get("id")==b.get("booking_id")),None)
+    loc=next((x for x in booking.get("locations",[]) if x.get("id")==b.get("location_id")),None) if booking else None
+    if loc is None:fail(404,"Luogo non trovato")
+    if any(p.get("booking_id")==booking["id"] and p.get("location_id")==loc["id"] for p in points):fail(409,"Luogo già presente nella sequenza")
+    if len(points)>=30:fail(400,"Massimo 30 tappe")
+    points.append({**loc,"id":"loc-"+secrets.token_hex(8),"booking_id":booking["id"],"location_id":loc["id"],"reached":False})
+   else:
+    index=next((i for i,p in enumerate(points) if p.get("id")==b.get("id")),None)
+    if index is None:fail(404,"Tappa non trovata")
+    if action=="remove":points.pop(index)
+    else:
+     delta=b.get("delta")
+     if type(delta)!=int or delta not in (-1,1) or not 0<=index+delta<len(points):fail(400,"Spostamento non valido")
+     points[index],points[index+delta]=points[index+delta],points[index]
+   revision=save(c,owner,m,state,files,rev)
+   return {"revision":revision,"manifest":m,"state":state,"templates":template_catalog(c,owner)}
+ @app.post("/api/mobile/v1/trips/{tid}/roadmap-progress")
+ def roadmap_progress(tid:str,req:Request,b:dict):
+  rev=b.get("revision");reached=b.get("reached");ident=b.get("id")
+  if type(rev)!=int or type(reached)!=bool or not isinstance(ident,str):fail(400,"Stato tappa non valido")
+  with db() as c:
+   owner=auth(req)["owner"];r=load(c,owner,tid)
+   if r["revision"]!=rev:fail(409,"Il viaggio è stato modificato: ricaricare")
+   m,state,files=read_archive(r["archive"])
+   day=next((d for d in m.get("days",[]) if d["date"]==b.get("date")),None)
+   point=next((p for p in day.get("route_points",[]) if p.get("id")==ident),None) if day else None
+   if point is None:fail(404,"Tappa non trovata")
+   point["reached"]=reached
+   revision=save(c,owner,m,state,files,rev)
+   return {"revision":revision,"manifest":m,"state":state,"templates":template_catalog(c,owner)}
  @app.post("/api/mobile/v1/trips/{tid}/edit")
  def edit_mobile(tid:str,req:Request,b:dict):
   rev=b.get("revision");kind=b.get("kind");fields=b.get("fields")

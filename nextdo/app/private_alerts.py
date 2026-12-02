@@ -9,7 +9,7 @@ TZ=ZoneInfo(os.environ.get("NEXTDO_TZ","Europe/Rome"))
 def due_notices(items,now,secret):
  out=[]
  for item in items:
-  if item["status"]=="done":continue
+  if item["status"]=="done" or item["kind"]=="note":continue
   revision=json.dumps(item,sort_keys=True,ensure_ascii=False)
   marks=[]
   if item["status"]=="review":marks.append("review")
@@ -38,7 +38,7 @@ def due_notices(items,now,secret):
 def upcoming_notices(items,now,secret,expires):
  result=[]
  for item in items:
-  if item["status"]=="done":continue
+  if item["status"]=="done" or item["kind"]=="note":continue
   value=item.get("snoozed_until") or item.get("due_at")
   if not value:continue
   try:

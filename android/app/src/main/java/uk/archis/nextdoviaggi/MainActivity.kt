@@ -75,6 +75,11 @@ class MainActivity : ComponentActivity() {
     private var privateEditor by mutableStateOf<JSONObject?>(null)
     private var showCreateMenu by mutableStateOf(false)
     private var workCreateKind by mutableStateOf<String?>(null)
+    private var workCreateDay by mutableStateOf("")
+    private fun openWorkCreate(kind:String,day:String=""){
+        if(locked||workBusy||workAgenda?.canCreate!=true)return
+        workError="";workCreateDay=day;workCreateKind=kind;showCreateMenu=false
+    }
     private var workEdit by mutableStateOf<JSONObject?>(null)
     private var workCompleted by mutableStateOf<List<WorkItem>?>(null)
     private var privateProblem by mutableStateOf("")
@@ -101,13 +106,15 @@ class MainActivity : ComponentActivity() {
         if(locked||s.isBlank())return
         task({TravelApi(cfg.getString("url")).obj("/items",s).arr("items")}){privateAgenda=it;privateProblem="";PrivateAlerts.kick(this)}
     }
-    private fun savePrivateItem(id:String,body:JSONObject){
+    private fun savePrivateItem(id:String,body:JSONObject){persistPrivateItem(id,body,false)}
+    private fun reschedulePrivateItem(id:String,body:JSONObject){persistPrivateItem(id,body,true)}
+    private fun persistPrivateItem(id:String,body:JSONObject,quick:Boolean){
         val cfg=connection?:return
         val s=session
         if(locked||s.isBlank())return
         task({
             val api=TravelApi(cfg.getString("url"))
-            api.obj("/items"+if(id.isBlank())"" else "/"+segment(id),s,body)
+            api.obj("/items"+(if(id.isBlank())"" else "/"+segment(id))+(if(quick)"/reschedule" else ""),s,body)
             try {
                 api.obj("/items",s).arr("items")
             } catch (e: CancellationException) {
@@ -1111,20 +1118,24 @@ class MainActivity : ComponentActivity() {
         if(!locked && (area==NextDoArea.WORK||area==NextDoArea.HOME)) workDetail?.let { detail ->
             WorkDetailDialog(detail,workBusy,{directions->navigate(detail,directions)},{action->reviewWork(detail,action)},
                 {workEdit=detail;workDetail=null;workError=""},
-                {action,courseId->changeWork { api,token->api.action(token,detail.getLong("id"),detail.str("revision"),action,courseId) }}){workDetail=null}
+                {action,courseId->changeWork { api,token->api.action(token,detail.getLong("id"),detail.str("revision"),action,courseId) }},
+                {workEdit=JSONObject(detail.toString()).put("_quick_reschedule",true);workDetail=null;workError=""}){if(!workBusy)workDetail=null}
         }
         if(!locked)workEdit?.let { detail ->
-            WorkEditDialog(detail,workBusy,workError,{body->changeWork { api,token->api.edit(token,detail.getLong("id"),body) }}){workEdit=null;workError=""}
+            WorkEditDialog(detail,workBusy,workError,{body->changeWork { api,token->
+                if(detail.optBoolean("_quick_reschedule"))api.reschedule(token,detail.getLong("id"),body)
+                else api.edit(token,detail.getLong("id"),body)
+            }}){workDetail=JSONObject(detail.toString()).apply{remove("_quick_reschedule")};workEdit=null;workError=""}
         }
         if(!locked && pdf != null) {
             PdfScreen()
             return
         }
         if(!locked && session.isNotBlank()) privateEditor?.let { item ->
-            PrivateItemEditor(item,personalAppearance,!busy,error,::savePrivateItem,::deletePrivateItem,::snoozePrivateItem,{PrivateAttachments(item)}){privateEditor=null;error=""}
+            PrivateItemEditor(item,personalAppearance,!busy,error,{id,body->if(item.optBoolean("_quick_reschedule"))reschedulePrivateItem(id,body) else savePrivateItem(id,body)},::deletePrivateItem,::snoozePrivateItem,{PrivateAttachments(item)}){privateEditor=null;error=""}
         }
         if(!locked)workCreateKind?.let { kind ->
-            WorkCreateDialog(kind,workBusy,workError,::createWork){workCreateKind=null;workError=""}
+            WorkCreateDialog(kind,workBusy,workError,::createWork,workCreateDay){workCreateKind=null;workCreateDay="";workError=""}
         }
         if(!locked) editor?.let { e -> TravelEditDialog(e,busy,error,{editor=null;error=""},{submitEditor(e,it)}) }
         Scaffold(containerColor = Navy,
@@ -1142,7 +1153,7 @@ class MainActivity : ComponentActivity() {
                             } else Text("NextDo", color=White, fontWeight=FontWeight.ExtraBold, fontSize=20.sp)
                             Text(if(locked) "ACCESSO PROTETTO" else area.subtitle, color=if(area==NextDoArea.WORK&&!locked) (if(eleganceStyle) Sand else Color(0xFF83B6FF)) else Teal, fontSize=10.sp, fontWeight=FontWeight.Bold)
                         }
-                        if(!locked && area in listOf(NextDoArea.HOME,NextDoArea.PERSONAL,NextDoArea.WORK)) {
+                        if(!locked && area in listOf(NextDoArea.HOME,NextDoArea.PERSONAL,NextDoArea.WORK,NextDoArea.TRIPS)) {
                             Box {
                                 IconButton(onClick={showCreateMenu=true},enabled=!busy) {
                                     Icon(Icons.Default.Add,"Nuovo impegno",tint=Teal)
@@ -1152,7 +1163,7 @@ class MainActivity : ComponentActivity() {
                                     if(session.isBlank()) {
                                         DropdownMenuItem(text={Text("Autorizza l’Area personale")},onClick={openArea(NextDoArea.TRIPS)})
                                     } else {
-                                        for((kind,label) in listOf("deadline" to "Nuova scadenza personale", "appointment" to "Nuovo appuntamento personale", "task" to "Nuova attività o promemoria")) {
+                                        for((kind,label) in listOf("deadline" to "Nuova scadenza personale", "appointment" to "Nuovo appuntamento personale", "task" to "Nuova attività o promemoria", "note" to "Nuova nota personale")) {
                                             DropdownMenuItem(text={Text(label)},onClick={
                                                 if(area==NextDoArea.HOME)openArea(NextDoArea.PERSONAL)
                                                 showCreateMenu=false
@@ -1162,14 +1173,14 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                   }
-                                  if(area!=NextDoArea.PERSONAL){
+                                  if(area!=NextDoArea.PERSONAL&&area!=NextDoArea.TRIPS){
                                     if(workAgenda?.canCreate==true){
-                                        for((kind,label) in listOf("task" to "Nuova scadenza / attività di lavoro", "appointment" to "Nuovo appuntamento di lavoro")){
+                                        for((kind,label) in listOf("task" to "Nuova scadenza / attività di lavoro", "appointment" to "Nuovo appuntamento di lavoro", "note" to "Nuova nota professionale")){
                                             DropdownMenuItem(text={Text(label)},onClick={
                                                 if(area==NextDoArea.HOME)openArea(NextDoArea.WORK)
                                                 showCreateMenu=false
                                                 workError=""
-                                                workCreateKind=kind
+                                                openWorkCreate(kind)
                                             })
                                         }
                                     }else if(area==NextDoArea.WORK){
@@ -1199,7 +1210,7 @@ class MainActivity : ComponentActivity() {
                             "Diario" -> Icons.Default.Place
                             else -> Icons.Default.Book
                         }
-                        NavigationBarItem(selected=section==label,onClick={section=label},enabled=!busy,icon={Icon(image,label)},label={Text(label,fontSize=11.sp)},
+                        NavigationBarItem(selected=section==label,onClick={section=label},enabled=!busy,icon={Icon(image,label)},label={Text(if(label=="Oggi")"Roadmap" else label,fontSize=11.sp)},
                             colors=NavigationBarItemDefaults.colors(indicatorColor=Teal.copy(alpha=.20f),selectedIconColor=Teal,selectedTextColor=Teal,unselectedIconColor=Muted,unselectedTextColor=Muted))
                     }
                 } else if(!locked && pdf==null) NextDoNavigation(area,!busy){openArea(it)}
@@ -1233,19 +1244,20 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     area==NextDoArea.TRIPS -> ConnectionScreen()
-                    area==NextDoArea.WORK -> WorkScreen(workConnection!=null,workAgenda,workBusy,workError,connection?.str("url").orEmpty(),{url,code->pairWork(url,code)},{refreshWork(includeCompleted=true)},{id->loadWorkDetail(id)},{disconnectWork()},{id,rev->ackWork(id,rev)},workFilter,workCompleted,::refreshWorkCompleted)
+                    area==NextDoArea.WORK -> WorkScreen(workConnection!=null,workAgenda,workBusy,workError,connection?.str("url").orEmpty(),{url,code->pairWork(url,code)},{refreshWork(includeCompleted=true)},{id->loadWorkDetail(id)},{disconnectWork()},{id,rev->ackWork(id,rev)},workFilter,workCompleted,::refreshWorkCompleted,{kind,day->openWorkCreate(kind,day)})
                     area==NextDoArea.PERSONAL -> {
                         if(privateSection.isBlank())PersonalLanding(
                             !busy,personalAppearance,session.isNotBlank()&&personalAppearance!=null,appearanceError,
                             appearancePhoto!=null&&connection?.let{timelineOwner(it)==appearancePhotoOwner}==true,
                             {savePersonalAppearance(it)},{chooseAppearancePhoto()},{uploadAppearancePhoto()},
-                            privateAgenda,{privateSection=it},privateAlertsEnabled,{togglePrivateAlerts()}, {connection?.str("url")?.takeIf{it.isNotBlank()}?.let{launchExternal(it)}}){openArea(NextDoArea.TRIPS)}
+                            privateAgenda,{privateSection=it},privateAlertsEnabled,{togglePrivateAlerts()}, {connection?.str("url")?.takeIf{it.isNotBlank()}?.let{launchExternal(it)}},{item->error="";privateEditor=item}){openArea(NextDoArea.TRIPS)}
                         else PrivateAgendaScreen(privateSection,privateAgenda,personalAppearance,session.isNotBlank()&&!busy,privateProblem,{privateSection=""},{refreshPrivateAgenda()},
                             {item->error="";privateEditor=item},
-                            {item->savePrivateItem(item.str("id"),JSONObject().put("status","done").put("expected_due",item.opt("due_at")?:JSONObject.NULL))})
+                            {item->savePrivateItem(item.str("id"),JSONObject().put("status","done").put("expected_due",item.opt("due_at")?:JSONObject.NULL))},
+                            {item->error="";privateEditor=JSONObject(item.toString()).put("_quick_reschedule",true)})
                     }
                     area==NextDoArea.SETTINGS -> SettingsLanding()
-                    else -> NextDoDashboard(!busy,session.isNotBlank(),offlineMeta!=null,workAgenda,workConnection!=null,workBusy,workError,{filter->openArea(NextDoArea.WORK);workFilter=filter},{id->loadWorkDetail(id)},{refreshWork()}){openArea(it)}
+                    else -> NextDoDashboard(!busy,session.isNotBlank(),offlineMeta!=null,workAgenda,workConnection!=null,workBusy,workError,{filter->openArea(NextDoArea.WORK);workFilter=filter},{id->loadWorkDetail(id)},{refreshWork()},{kind,day->openWorkCreate(kind,day)}){openArea(it)}
                 }
                 Spacer(Modifier.height(12.dp))
             }
@@ -1322,6 +1334,26 @@ class MainActivity : ComponentActivity() {
             Action("Gestisci connessione e archivio Viaggi",!busy){openArea(NextDoArea.TRIPS)}
             Text(if(workConnection!=null)"Professionale: associato" else "Professionale: non associato",color=Muted,fontSize=12.sp)
             Action("Gestisci agenda professionale",!busy){openArea(NextDoArea.WORK)}
+        }
+        var showHistory by remember{mutableStateOf(false)}
+        var historyArea by remember{mutableStateOf("work")}
+        TravelCard("Storico notifiche di questo dispositivo","Invii registrati localmente, senza titoli, descrizioni o identificativi degli impegni.") {
+            Action("Storico professionale",!busy&&workConnection!=null){historyArea="work";showHistory=true}
+            Action("Storico personale",!busy&&session.isNotBlank()){historyArea="personal";showHistory=true}
+            Text("Ultimi 30 giorni, massimo 200 eventi per area. Non certifica la visualizzazione o l’ascolto.",color=Muted,fontSize=12.sp)
+        }
+        if(showHistory&&((historyArea=="work"&&workConnection!=null)||(historyArea=="personal"&&session.isNotBlank()))) {
+            val rows=remember(historyArea,showHistory){AlertHistory.entries(this,historyArea)}
+            AlertDialog(onDismissRequest={showHistory=false},title={Text(if(historyArea=="work")"Storico professionale" else "Storico personale")},text={
+                Column(Modifier.heightIn(max=400.dp).verticalScroll(rememberScrollState())){
+                    if(rows.isEmpty())Text("Nessuna notifica registrata.")
+                    for(row in rows){
+                        Text(java.time.Instant.ofEpochSecond(row.at).atZone(java.time.ZoneId.systemDefault()).format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")))
+                        Text(when(row.priority){"critical"->"Allarme critico";"high"->"Priorità alta";"low"->"Silenziosa";else->"Promemoria"},color=Muted,fontSize=12.sp)
+                        HorizontalDivider()
+                    }
+                }
+            },confirmButton={TextButton(onClick={showHistory=false}){Text("Chiudi")}})
         }
         TravelCard("Notifiche professionali","Avvisi generici, senza titoli o descrizioni. I promemoria funzionano anche con l’app chiusa, nei limiti di Android.") {
             if(workError.isNotBlank())Text(workError,color=Sand,fontSize=12.sp)
@@ -1601,7 +1633,7 @@ class MainActivity : ComponentActivity() {
         if(eleganceStyle) {
             EleganceCountdown(t)
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-                Metric(t.days.size.toString(),"Itinerario",Modifier.weight(1f)){section="Oggi"}
+                Metric(t.days.size.toString(),"Roadmap",Modifier.weight(1f)){section="Oggi"}
                 Metric(t.bookings.size.toString(),"Prenotazioni",Modifier.weight(1f)){section="Prenota"}
             }
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
@@ -1650,7 +1682,7 @@ class MainActivity : ComponentActivity() {
         if(!eleganceStyle)TravelWeatherCard(t,connection?.str("url"),session,offline){launchExternal("https://open-meteo.com/")}
         val next=t.days.firstOrNull{it.str("date")==selectedDay}
         TravelCard("La prossima tappa",next?.let { listOf(ItalianDateTime.date(it.str("date")),it.str("place"),it.str("headline")).filter{v->v.isNotBlank()}.joinToString(" · ") } ?: "Programma da definire") {
-            Action("Vai all’itinerario") { section="Oggi" }
+            Action("Apri Roadmap") { section="Oggi" }
         }
         if(!offline) TravelCard("Porta il viaggio con te","Scarica itinerari, guide, foto e PDF in un unico archivio cifrato. Una sola copia offline alla volta.") {
             var replace by remember { mutableStateOf(false) }
@@ -1676,8 +1708,222 @@ class MainActivity : ComponentActivity() {
             Text(value,color=Teal,fontSize=25.sp,fontWeight=FontWeight.ExtraBold);Text(label,color=Muted,fontSize=11.sp)
         }
     }
+    private fun roadmapLocation(t:TripPackage,p:JSONObject):JSONObject? {
+        if(p.str("booking_id").isBlank()&&p.str("location_id").isBlank())return p
+        val b=t.bookings.firstOrNull{it.str("id")==p.str("booking_id")}?:return null
+        if(Regex("annullat|cancellat|cancelled",RegexOption.IGNORE_CASE).containsMatchIn(b.str("status")))return null
+        return b.arr("locations").firstOrNull{it.str("id")==p.str("location_id")}
+    }
+    private fun roadmapEdit(t:TripPackage,day:String,action:String,fields:JSONObject){
+        if(!canEdit()||busy)return
+        val cfg=connection?:return
+        val token=session
+        task({
+            val body=JSONObject(fields.toString()).put("revision",t.revision).put("date",day).put("action",action)
+            val r=TravelApi(cfg.str("url")).obj("/trips/"+segment(t.id)+"/roadmap-edit",token,body)
+            TripPackage(r.getJSONObject("manifest"),r.getJSONObject("state"),emptyMap(),r.getInt("revision"),templates=bookingCatalog(r.optJSONArray("templates")))
+        }){updated->current=updated}
+    }
+    private fun roadmapProgress(t:TripPackage,day:String,p:JSONObject){
+        if(!canEdit()||busy)return
+        val cfg=connection?:return
+        val token=session
+        task({
+            val body=JSONObject().put("revision",t.revision).put("date",day).put("id",p.str("id")).put("reached",!p.optBoolean("reached"))
+            val r=TravelApi(cfg.str("url")).obj("/trips/"+segment(t.id)+"/roadmap-progress",token,body)
+            TripPackage(r.getJSONObject("manifest"),r.getJSONObject("state"),emptyMap(),r.getInt("revision"),templates=bookingCatalog(r.optJSONArray("templates")))
+        }){updated->current=updated}
+    }
+    private fun bookingPrice(value:String):JSONObject?{
+        val pattern=Regex("""(?:(US\x24|USD|EUR|€|GBP|CHF|CAD|AUD)\s*(\d{1,8}(?:[.,]\d{1,2})?)|(\d{1,8}(?:[.,]\d{1,2})?)\s*(US\x24|USD|EUR|€|GBP|CHF|CAD|AUD))(?:\s*(?:[-–·]\s*)?(?:pagat[oaie]|da pagare|da sostenere))?""",RegexOption.IGNORE_CASE)
+        val match=pattern.matchEntire(value.trim())?:return null
+        val raw=(match.groupValues[1].ifBlank{match.groupValues[4]}).uppercase()
+        val currency=when(raw){"US"+36.toChar()->"USD";"€"->"EUR";else->raw}
+        val amount=match.groupValues[2].ifBlank{match.groupValues[3]}.replace(',','.')
+        if((amount.toDoubleOrNull()?:return null)>10000000)return null
+        return JSONObject().put("amount",amount).put("currency",currency).put("status","Da verificare")
+    }
+    private fun bookingDates(value:String):List<String>{
+        val months=listOf("gennaio","febbraio","marzo","aprile","maggio","giugno","luglio","agosto","settembre","ottobre","novembre","dicembre")
+        val dates=mutableSetOf<String>()
+        fun add(y:String,m:Int,d:String){try{dates.add(LocalDate.of(y.toInt(),m,d.toInt()).toString())}catch(_:Exception){}}
+        val text=value.lowercase()
+        Regex("""\b(\d{4})-(\d{2})-(\d{2})\b""").findAll(text).forEach{a->add(a.groupValues[1],a.groupValues[2].toInt(),a.groupValues[3])}
+        Regex("""\b(\d{1,2})/(\d{1,2})/(\d{4})\b""").findAll(text).forEach{a->add(a.groupValues[3],a.groupValues[2].toInt(),a.groupValues[1])}
+        val month=months.joinToString("|")
+        Regex("""\b(\d{1,2})(?:\s*[-–—]\s*(\d{1,2}))?\s+($month)\s+(\d{4})\b""").findAll(text).forEach{a->
+            val m=months.indexOf(a.groupValues[3])+1
+            add(a.groupValues[4],m,a.groupValues[1])
+            if(a.groupValues[2].isNotBlank())add(a.groupValues[4],m,a.groupValues[2])
+        }
+        return dates.sorted()
+    }
+    private fun bookingDayEntries(t:TripPackage,d:JSONObject):List<Pair<JSONObject,List<String>>>{
+        return t.bookings.mapNotNull{b->
+            val kind=bookingModel(b,t.templates).id
+            if(kind in listOf("insurance","esim")||Regex("annullat|cancellat|cancelled",RegexOption.IGNORE_CASE).containsMatchIn(b.str("status")))return@mapNotNull null
+            val pairs=when(kind){
+                "hotel"->listOf("Check-in" to """^check[\s-]*in$""","Check-out" to """^check[\s-]*out$""")
+                "car"->listOf("Ritiro" to "^ritiro$","Riconsegna" to "^riconsegna$")
+                "parking"->listOf("Ingresso" to "^ingresso$","Uscita" to "^uscita$")
+                else->emptyList()
+            }
+            val fields=mutableListOf<Pair<String,String>>()
+            for(key in listOf("lines","fields")){
+                val a=b.optJSONArray(key)?:continue
+                for(i in 0 until a.length()){val pair=a.optJSONArray(i)?:continue;fields.add(pair.optString(0) to pair.optString(1))}
+            }
+            val dates=bookingDates(b.str("date"))
+            val actions=mutableListOf<String>()
+            val segments=b.arr("flight_segments")
+            if(kind=="flight"&&segments.isNotEmpty()){
+                for(f in segments)if(f.str("date")==d.str("date"))actions.add("Partenza "+f.str("number")+" · "+f.str("from")+" → "+f.str("to"))
+            }
+            for((i,pair) in pairs.withIndex()){
+                val explicit=fields.filter{Regex(pair.second,RegexOption.IGNORE_CASE).matches(it.first.trim())}.flatMap{bookingDates(it.second)}.distinct()
+                val day=if(explicit.size==1)explicit[0] else if(explicit.isEmpty()&&dates.size==2)dates[i] else null
+                if(day==d.str("date"))actions.add(pair.first)
+            }
+            if(actions.isEmpty()&&!(kind=="flight"&&segments.isNotEmpty())&&dates.size==1&&dates[0]==d.str("date"))actions.add("Prenotazione")
+            if(actions.isEmpty())null else b to actions.toList()
+        }
+    }
+    private fun reconcileBooking(t:TripPackage,kind:String,index:Int,booking:JSONObject,day:String=""){
+        if(!canEdit()||busy)return
+        val cfg=connection?:return
+        val token=session
+        task({
+            val body=JSONObject().put("revision",t.revision).put("kind",kind).put("index",index).put("booking_id",booking.str("id")).put("date",day)
+            val r=TravelApi(cfg.str("url")).obj("/trips/"+segment(t.id)+"/reconcile-booking",token,body)
+            TripPackage(r.getJSONObject("manifest"),r.getJSONObject("state"),emptyMap(),r.getInt("revision"),templates=bookingCatalog(r.optJSONArray("templates")))
+        }){current=it}
+    }
+    @Composable private fun ReconcileBookingPicker(t:TripPackage,booking:JSONObject,kind:String,rows:List<JSONObject>,day:String=""){
+        val key=if(kind=="event")"bid" else "booking_id"
+        val available=rows.withIndex().filter{it.value.str(key).isBlank()}
+        if(!canEdit()||available.isEmpty())return
+        var opened by remember(t.id,t.revision,booking.str("id"),kind,day){mutableStateOf(false)}
+        TextButton(onClick={opened=true},enabled=!busy){Text(if(kind=="event")"Collega evento esistente" else "Collega spesa esistente")}
+        if(opened)AlertDialog(onDismissRequest={opened=false},title={Text("Collega a "+booking.str("title"))},text={
+            Column(Modifier.heightIn(max=360.dp).verticalScroll(rememberScrollState())){
+                Text("Seleziona la voce corrispondente. Nessun testo o importo verrà modificato.",color=Muted)
+                for((index,row) in available){
+                    val label=if(kind=="event")listOf(row.str("time"),row.str("title")).filter{it.isNotBlank()}.joinToString(" · ") else listOf(row.str("title"),row.str("currency"),row.str("amount")).joinToString(" · ")
+                    TextButton(onClick={opened=false;reconcileBooking(t,kind,index,booking,day)},enabled=!busy){Text(label)}
+                }
+            }
+        },confirmButton={TextButton(onClick={opened=false}){Text("Annulla")}})
+    }
+    @Composable private fun BookingSchedule(t:TripPackage,d:JSONObject){
+        val linked=d.arr("events").map{it.str("bid")}.toSet()
+        val pending=bookingDayEntries(t,d).filter{it.first.str("id") !in linked}
+        if(pending.isNotEmpty()){
+            Text("Prenotazioni della giornata",fontSize=20.sp,fontWeight=FontWeight.Bold)
+            Text("Ricavate automaticamente dalle prenotazioni.",color=Muted)
+            for((b,actions) in pending)TravelCard(b.str("title"),actions.joinToString(" / ")+" · "+b.str("date")){
+                val locations=b.arr("locations")
+                if(locations.isNotEmpty())locations.forEach{Location(it)} else MapActions(b)
+                var expanded by remember(t.id,d.str("date"),b.str("id")){mutableStateOf(false)}
+                TextButton(onClick={expanded=!expanded}){Text(if(expanded)"Nascondi documenti" else "Documenti e dettagli")}
+                if(expanded)bookingDocuments(b).forEach{(name,label)->Action(label){viewPdf(name)}}
+                ReconcileBookingPicker(t,b,"event",d.arr("events"),d.str("date"))
+            }
+        }
+    }
+    @Composable private fun SuggestedDestinations(t:TripPackage,d:JSONObject){
+        val entries=bookingDayEntries(t,d).toMutableList()
+        for(e in d.arr("events")){
+            val booking=t.bookings.firstOrNull{it.str("id")==e.str("bid")}?:continue
+            if(entries.none{it.first.str("id")==booking.str("id")}&&bookingModel(booking,t.templates).id !in listOf("insurance","esim")&&!Regex("annullat|cancellat|cancelled",RegexOption.IGNORE_CASE).containsMatchIn(booking.str("status")))entries.add(booking to emptyList())
+        }
+        val points=d.arr("route_points")
+        val seen=mutableSetOf<String>()
+        val suggestions=mutableListOf<Triple<JSONObject,JSONObject,List<String>>>()
+        for((booking,actions) in entries){
+            val kind=bookingModel(booking,t.templates).id
+            val locations=booking.arr("locations")
+            var selected=locations.filter{bookingDates(it.str("time"))==listOf(d.str("date"))}
+            if(selected.isEmpty()&&locations.size==1&&bookingDates(locations[0].str("time")).isEmpty()&&kind !in listOf("flight","train"))selected=locations
+            if(selected.isEmpty()&&kind in listOf("flight","train","car","parking"))selected=locations.filter{loc->bookingDates(loc.str("time")).isEmpty()&&actions.any{it.equals(loc.str("role").trim(),ignoreCase=true)}}
+            if(selected.isEmpty()&&locations.isEmpty()&&kind !in listOf("flight","train")&&mapQuery(booking).isNotBlank())selected=listOf(JSONObject().put("label",booking.str("title")).put("address",booking.str("place")).put("map",booking.str("map")))
+            for(loc in selected){
+                if(points.any{it.str("booking_id")==booking.str("id")&&(loc.str("id").isBlank()||it.str("location_id")==loc.str("id"))})continue
+                if(mapQuery(loc).isBlank()&&loc.str("map").isBlank())continue
+                if(seen.add(booking.str("id")+"|"+loc.str("id")))suggestions.add(Triple(booking,loc,actions))
+            }
+        }
+        if(suggestions.isNotEmpty())TravelCard("Destinazioni dalle prenotazioni","Disponibili senza ricopiare indirizzi. Ordine delle tappe da confermare."){
+            for((booking,loc,actions) in suggestions){
+                if(actions.isNotEmpty())Text(actions.joinToString(" / "),color=Muted)
+                Location(loc)
+                if(canEdit()&&loc.str("id").isNotBlank())Action("Aggiungi alla sequenza",!busy){
+                    roadmapEdit(t,d.str("date"),"add",JSONObject().put("booking_id",booking.str("id")).put("location_id",loc.str("id")))
+                }
+            }
+        }
+    }
+    @Composable private fun RoadmapStops(t:TripPackage,d:JSONObject){
+        val points=d.arr("route_points")
+        val next=points.firstOrNull{!it.optBoolean("reached")&&roadmapLocation(t,it)!=null}
+        val destination=next?.let{roadmapLocation(t,it)}
+        TravelCard("Prossima destinazione",destination?.str("label")?:if(points.isEmpty())"Aggiungi le destinazioni dalle prenotazioni alla sequenza." else "Nessuna tappa disponibile da raggiungere."){
+            if(destination!=null){
+                Text(destination.str("address"),color=Muted)
+                MapActions(destination)
+            }
+        }
+        for((i,p) in points.withIndex()){
+            val loc=roadmapLocation(t,p)
+            TravelCard("${i+1}. "+(loc?.str("label")?:p.str("label")),when{p.optBoolean("reached")->"Raggiunta";p===next->"Prossima tappa";else->"Da raggiungere"}){
+                if(loc!=null)Location(loc) else Text("Luogo collegato non disponibile o prenotazione annullata. Verifica la tappa.",color=Sand)
+                if(canEdit()){
+                    Action(if(p.optBoolean("reached"))"Segna da raggiungere" else "Segna raggiunta",!busy){roadmapProgress(t,d.str("date"),p)}
+                    var confirmRemove by remember(t.id,d.str("date"),p.str("id")){mutableStateOf(false)}
+                    Row {
+                        IconButton(onClick={roadmapEdit(t,d.str("date"),"move",JSONObject().put("id",p.str("id")).put("delta",-1))},enabled=!busy&&i>0){Icon(Icons.Default.KeyboardArrowUp,"Sposta prima")}
+                        IconButton(onClick={roadmapEdit(t,d.str("date"),"move",JSONObject().put("id",p.str("id")).put("delta",1))},enabled=!busy&&i<points.lastIndex){Icon(Icons.Default.KeyboardArrowDown,"Sposta dopo")}
+                        TextButton(onClick={confirmRemove=true},enabled=!busy){Text("Rimuovi",color=Sand)}
+                    }
+                    if(confirmRemove)AlertDialog(onDismissRequest={confirmRemove=false},title={Text("Rimuovere la tappa?")},text={Text("La prenotazione e il luogo salvato restano disponibili.")},confirmButton={TextButton(onClick={confirmRemove=false;roadmapEdit(t,d.str("date"),"remove",JSONObject().put("id",p.str("id")))}){Text("Rimuovi")}},dismissButton={TextButton(onClick={confirmRemove=false}){Text("Annulla")}})
+                }
+            }
+        }
+        var expanded by remember(t.id,d.str("date")){mutableStateOf(false)}
+        TravelCard("Tutti i luoghi del viaggio"){
+            TextButton(onClick={expanded=!expanded}){Text(if(expanded)"Nascondi luoghi" else "Mostra luoghi")}
+            if(expanded)for(booking in t.bookings){
+                Text(booking.str("title"),fontWeight=FontWeight.Bold)
+                val locations=booking.arr("locations")
+                if(locations.isNotEmpty())locations.forEach{Location(it)} else MapActions(booking)
+            }
+        }
+    }
+    @Composable private fun DailyRoadmapMap(t:TripPackage,d:JSONObject){
+        var expanded by remember(t.id,d.str("date")){mutableStateOf(false)}
+        val positions=d.arr("route_points").mapIndexedNotNull{index,p->roadmapLocation(t,p)?.let{index+1 to it}}
+        val cfg=connection
+        val loader:((Int,Int,Int,(Bitmap)->Unit)->Unit)?=if(!offline&&cfg!=null&&session.isNotBlank()){z,x,y,done->
+            val token=session
+            task({val raw=TravelApi(cfg.str("url")).call("/trips/"+segment(t.id)+"/timeline/map/"+z+"/"+x+"/"+y,token,limit=4*1024*1024);BitmapFactory.decodeByteArray(raw,0,raw.size)?:error("Mappa non valida")}){done(it)}
+        }else null
+        TravelCard("Mappa della giornata",if(offline)"Posizioni disponibili nella copia offline" else "Posizioni salvate e cartografia su richiesta"){
+            TextButton(onClick={expanded=!expanded}){Text(if(expanded)"Nascondi mappa" else "Mostra mappa")}
+            if(expanded)RoadmapMap(positions,loader,busy){navigate(it,true)}
+        }
+    }
+    private fun explicitClock(value:String):Int?{
+        val matches=Regex("""(?:^|[\sT])([01]?\d|2[0-3]):([0-5]\d)(?=$|[\s:–—-])""").findAll(value.trim()).toList()
+        if(matches.size!=1)return null
+        return matches[0].groupValues[1].toInt()*60+matches[0].groupValues[2].toInt()
+    }
+    private fun orderedEvents(events:List<JSONObject>):List<IndexedValue<JSONObject>>{
+        val rows=events.withIndex().toList()
+        val timed=rows.filter{explicitClock(it.value.str("time"))!=null}.sortedWith(compareBy<IndexedValue<JSONObject>>{explicitClock(it.value.str("time"))?:0}.thenBy{it.index})
+        var i=0
+        return rows.map{if(explicitClock(it.value.str("time"))==null)it else timed[i++]}
+    }
     @Composable private fun DayScreen(t: TripPackage) {
-        Text("Il tuo itinerario",fontSize=26.sp,fontWeight=FontWeight.ExtraBold)
+        Text("Roadmap",fontSize=26.sp,fontWeight=FontWeight.ExtraBold)
         Row(Modifier.fillMaxWidth().heightIn(min=48.dp),verticalAlignment=Alignment.CenterVertically) {
             val i=t.days.indexOfFirst{it.str("date")==selectedDay}
             IconButton(onClick={if(i>0)selectedDay=t.days[i-1].str("date")},enabled=i>0){Icon(Icons.Default.ArrowBack,"Giorno precedente")}
@@ -1692,9 +1938,13 @@ class MainActivity : ComponentActivity() {
         TravelCard(d.str("headline").ifBlank{d.str("place").ifBlank{"Giornata"}},d.str("description")) {
             Photo(t.manifest.optJSONObject("travel_photos")?.optJSONObject("day:"+selectedDay))
             if(d.str("place").isNotBlank())Pill(d.str("place"))
-            d.arr("route_points").forEach { point -> Location(point) }
         }
-        for((eventIndex,e) in d.arr("events").withIndex()) {
+        RoadmapStops(t,d)
+        SuggestedDestinations(t,d)
+        DailyRoadmapMap(t,d)
+        BookingSchedule(t,d)
+        Text("Programma della giornata",fontSize=20.sp,fontWeight=FontWeight.Bold)
+        for((eventIndex,e) in orderedEvents(d.arr("events"))) {
             val booking=t.bookings.firstOrNull{it.str("id")==e.str("bid")}
             val guide=t.guides.firstOrNull{it.str("id")==e.str("gid")}
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
@@ -1704,11 +1954,25 @@ class MainActivity : ComponentActivity() {
                     Box(Modifier.padding(top=4.dp).width(2.dp).height(60.dp).background(Teal.copy(alpha=.3f)))
                 }
                 Column(Modifier.weight(1f)) {
-                    TravelCard(e.str("title"),e.str("details")) {
+                    TravelCard(booking?.str("title")?:e.str("title"),e.str("details")) {
+                        if(booking!=null){
+                            Text("Prenotazione collegata · "+booking.str("date")+" · "+booking.str("status"),color=Muted)
+                            if(e.str("title")!=booking.str("title"))Text("Evento originale: "+e.str("title"),color=Muted)
+                        }
                         if(canEdit()) TextButton(onClick={edit("event",e,JSONObject().put("date",selectedDay).put("index",eventIndex))},enabled=!busy){Text("Modifica evento")}
                         if(e.optBoolean("warning")) Pill("ATTENZIONE",Sand)
-                        if(booking!=null) BookingActions(booking)
-                        if(guide!=null && guide.str("doc").isNotBlank()) Action("PDF guida"){viewPdf(guide.str("doc"))}
+                        if(booking!=null){
+                            if(booking.arr("locations").isNotEmpty())booking.arr("locations").forEach{Location(it)} else MapActions(booking)
+                        }
+                        val documents=booking?.let{bookingDocuments(it)}?:emptyList()
+                        if(documents.isNotEmpty()||(guide!=null&&guide.str("doc").isNotBlank())){
+                            var expanded by remember(t.id,selectedDay,eventIndex){mutableStateOf(false)}
+                            TextButton(onClick={expanded=!expanded}){Text(if(expanded)"Nascondi documenti" else "Documenti e guide")}
+                            if(expanded){
+                                documents.forEach{(name,label)->Action(label){viewPdf(name)}}
+                                if(guide!=null&&guide.str("doc").isNotBlank())Action("PDF guida"){viewPdf(guide.str("doc"))}
+                            }
+                        }
                     }
                 }
             }
@@ -2100,6 +2364,22 @@ class MainActivity : ComponentActivity() {
             if(offline){
                 Text("Archivio offline in sola lettura; puoi accodare nuove spese cifrate sul telefono.",color=Muted)
                 Action("Registra spesa offline",!busy&&queueProblem.isBlank()){edit("expense",JSONObject().put("_quick",true).put("currency",currency.ifBlank{"EUR"}).put("status","Pagata").put("date",LocalDate.now().toString()))}
+            }
+        }
+        val linkedBookings=expenses.map{it.str("booking_id")}.toSet()
+        val unlinkedBookings=t.bookings.filter{it.str("price").isNotBlank()&&it.str("id") !in linkedBookings&&!Regex("annullat|cancellat|cancelled",RegexOption.IGNORE_CASE).containsMatchIn(it.str("status"))}
+        if(unlinkedBookings.isNotEmpty())TravelCard("Importi delle prenotazioni da riconciliare","Importi originali non sommati ai totali per evitare duplicazioni o cambi presunti."){
+            for(booking in unlinkedBookings){
+                Text(booking.str("title")+" · "+booking.str("price"))
+                ReconcileBookingPicker(t,booking,"expense",expenses)
+                var confirmNew by remember(t.id,t.revision,booking.str("id")){mutableStateOf(false)}
+                val registerAmount={
+                    val proposal=(bookingPrice(booking.str("price"))?:JSONObject().put("amount","").put("currency","").put("status","Da verificare"))
+                    proposal.put("title",booking.str("title")).put("category",booking.str("type")).put("booking_id",booking.str("id")).put("doc",booking.str("doc"))
+                    edit("expense",proposal)
+                }
+                if(canEdit())Action("Registra importo",!busy){if(expenses.any{it.str("booking_id").isBlank()})confirmNew=true else registerAmount()}
+                if(confirmNew)AlertDialog(onDismissRequest={confirmNew=false},title={Text("Nuova spesa?")},text={Text("Verifica che l’importo non sia già registrato. Puoi collegare una spesa esistente senza duplicarla.")},confirmButton={TextButton(onClick={confirmNew=false;registerAmount()}){Text("Prosegui")}},dismissButton={TextButton(onClick={confirmNew=false}){Text("Annulla")}})
             }
         }
         if(queueProblem.isNotBlank())Text(queueProblem,color=Sand)

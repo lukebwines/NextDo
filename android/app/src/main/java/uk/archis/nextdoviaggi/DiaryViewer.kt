@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
@@ -135,5 +136,54 @@ fun DiaryViewer(t:TripPackage,data:JSONObject?,loadMap:((Int,Int,Int,(Bitmap)->U
         t.days.firstOrNull{it.str("date")==day}?.arr("route_points")?.forEach{Text("Previsto: "+it.str("label"),fontSize=12.sp)}
         val note=t.state.optJSONObject("notes")?.str(day).orEmpty()
         if(note.isNotBlank())Text("Note: "+note)
+    }
+}
+
+/** Roadmap map: saved positions only, no assumed road or flight segments. */
+@Composable
+fun RoadmapMap(locations:List<Pair<Int,JSONObject>>,loadMap:((Int,Int,Int,(Bitmap)->Unit)->Unit)?,busy:Boolean,onNavigate:(JSONObject)->Unit){
+    val stops=locations.mapNotNull{(index,location)->point(location)?.let{Triple(index,location,it)}}
+    val view=frame(stops.map{it.third})
+    if(view==null){Text("Conferma le coordinate delle tappe per visualizzare la mappa.",fontSize=13.sp);return}
+    val identity=stops.map{it.first to it.third}
+    var bitmap by remember(identity,view){mutableStateOf<Bitmap?>(null)}
+    var zoom by remember(identity){mutableStateOf(1f)}
+    var pan by remember(identity){mutableStateOf(Offset.Zero)}
+    var confirm by remember(identity){mutableStateOf(false)}
+    var selected by remember(identity){mutableStateOf<Int?>(null)}
+    Row(horizontalArrangement=Arrangement.spacedBy(4.dp)){
+        TextButton(onClick={zoom=(zoom*1.4f).coerceAtMost(12f)}){Text("+ Zoom")}
+        TextButton(onClick={zoom=(zoom/1.4f).coerceAtLeast(.5f)}){Text("− Zoom")}
+        TextButton(onClick={zoom=1f;pan=Offset.Zero;selected=null}){Text("Centra")}
+    }
+    Canvas(Modifier.fillMaxWidth().aspectRatio(1f).clipToBounds().background(Color(0xFF162C3F)).pointerInput(identity){
+        detectDragGestures{change,drag->change.consume();pan+=drag}
+    }){
+        val k=size.width/768f
+        withTransform({translate(pan.x,pan.y);scale(zoom,zoom,center)}){
+            bitmap?.let{drawImage(it.asImageBitmap(),dstOffset=IntOffset.Zero,dstSize=IntSize(size.width.toInt(),size.height.toInt()))}
+            for((index,_,location) in stops){
+                val p=view.project(location)*k
+                val radius=14.dp.toPx()/zoom
+                drawCircle(Color.White,radius+1.5.dp.toPx()/zoom,p)
+                drawCircle(if(selected==index)Color(0xFFE58617) else Color(0xFF147AB8),radius,p)
+                val paint=android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply{
+                    color=android.graphics.Color.WHITE;textSize=12.sp.toPx()/zoom;textAlign=android.graphics.Paint.Align.CENTER
+                }
+                drawContext.canvas.nativeCanvas.drawText(index.toString(),p.x,p.y-(paint.ascent()+paint.descent())/2,paint)
+            }
+        }
+    }
+    if(loadMap!=null)TextButton(onClick={confirm=true},enabled=!busy){Text("Carica cartografia Geoapify")}
+    if(bitmap!=null)Text("Geoapify · © OpenMapTiles · © OpenStreetMap contributors",fontSize=10.sp)
+    else Text("Coordinate salvate · sfondo cartografico non caricato.",fontSize=11.sp)
+    if(confirm)AlertDialog(onDismissRequest={confirm=false},title={Text("Caricare la cartografia?")},text={Text("Geoapify riceverà gli indici delle tessere, non il programma del viaggio.")},
+        confirmButton={TextButton(onClick={confirm=false;loadMap?.invoke(view.z,view.tileX,view.y){bitmap=it}}){Text("Carica")}},dismissButton={TextButton(onClick={confirm=false}){Text("Annulla")}})
+    Text("Le posizioni numerate non rappresentano un percorso stradale.",fontSize=11.sp)
+    for((index,location,_) in stops){
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){
+            TextButton(onClick={selected=index},modifier=Modifier.weight(1f)){Text(index.toString()+". "+location.str("label"))}
+            TextButton(onClick={onNavigate(location)}){Text("Naviga")}
+        }
     }
 }

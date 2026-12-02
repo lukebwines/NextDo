@@ -6,7 +6,8 @@ const NextDoArchive=(()=>{
  const units=['B','KiB','MiB','GiB','TiB'];
  function bytes(n){n=Number(n)||0;let i=0;while(n>=1024&&i<units.length-1){n/=1024;i++}return n.toLocaleString('it-IT',{maximumFractionDigits:i?1:0})+' '+units[i]}
  function periodTitle(p){return p==='year'?'Completate · anno corrente':'Completate · '+p+' giorni'}
- function open(period='all',kind='all'){S.archivePeriod=period;S.archiveKind=kind;S.searchTerm='';changeView('archive')}
+ let savedFilters={};
+ function open(period='all',kind='all'){savedFilters={};S.archivePeriod=period;S.archiveKind=kind;S.searchTerm='';changeView('archive')}
  function filters({period='all',kind='all',state='done',includeState=false}={}){
   const wrap=el('div',{class:'archive-filters'});
   const controls={period:select('archive-period',periods,period),month:el('input',{type:'month',class:'field',name:'archive-month'}),kind:select('archive-kind',kinds,kind),
@@ -31,10 +32,12 @@ const NextDoArchive=(()=>{
  function render(main){
   const c=card('Storico attività','Tutte le attività completate accessibili al tuo account. I filtri riguardano la data di completamento; le date storiche mancanti sono consultabili separatamente.');
   const f=filters({period:S.archivePeriod,kind:S.archiveKind});
+  for(const [key,value] of Object.entries(savedFilters))if(f.controls[key])f.controls[key].value=value;
   const results=el('div',{class:'archive-results','aria-live':'polite'});
   let page=1,requestId=0;
   async function load(reset=false){
    if(reset)page=1;S.archivePeriod=f.controls.period.value;S.archiveKind=f.controls.kind.value;
+   savedFilters=Object.fromEntries(Object.entries(f.controls).map(([key,ctrl])=>[key,ctrl.value]));
    const seq=++requestId;results.replaceChildren(node('p','sub','Caricamento archivio…'));
    const q=f.params();q.set('page',String(page));q.set('page_size','40');
    try{
@@ -43,6 +46,7 @@ const NextDoArchive=(()=>{
     const max=Math.max(1,Math.ceil(res.total/res.page_size));
     if(page>max){page=max;return load()}
     results.replaceChildren(el('div',{class:'archive-result-head'},[node('strong','',res.total+' attività nello storico'),node('span','sub','Pagina '+page+' di '+max)]));
+    if(res.items.some(t=>t.can_bulk===true))results.append(btn('Riapertura massiva · pagina',()=>bulkTaskForm(res.items,'reopen'),'small'));
     for(const t of res.items){
      const row=taskrow(t);const date=node('span','archive-completion','Completata: '+(t.completed_at?fmt(t.completed_at):'data non disponibile'));
      row.querySelector('.taskmain').append(date);results.append(row)
