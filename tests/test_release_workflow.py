@@ -8,8 +8,8 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_candidate_web_and_android_versions_are_coordinated():
     config = yaml.load((ROOT / "nextdo/config.yaml").read_text(), Loader=yaml.BaseLoader)
     gradle = (ROOT / "android/app/build.gradle.kts").read_text()
-    version = re.search(r'versionName\\s*=\\s*"([^"]+)"', gradle).group(1)
-    code = re.search(r'versionCode\\s*=\\s*(\\d+)', gradle).group(1)
+    version = re.search(r'versionName\s*=\s*"([^"]+)"', gradle).group(1)
+    code = re.search(r'versionCode\s*=\s*(\d+)', gradle).group(1)
 
     assert config["version"] == "0.2.28"
     assert version == "0.2.20"
