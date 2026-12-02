@@ -22,7 +22,7 @@ run_visual_check() {
     -e class uk.archis.nextdoviaggi.RoadmapVisualTest \
     uk.archis.nextdoviaggi.test/androidx.test.runner.AndroidJUnitRunner | tee "${log}"
 
-  grep -E 'OK \\([0-9]+ tests?\\)' "${log}"
+  grep -E 'OK \([0-9]+ tests?\)' "${log}"
   if grep -Fq "FAILURES!!!" "${log}"; then
     echo "Roadmap visual test failed at ${width} dp" >&2
     exit 1
