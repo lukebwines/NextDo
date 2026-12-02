@@ -1830,7 +1830,7 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
-    @Composable private fun SuggestedDestinations(t:TripPackage,d:JSONObject){
+    private fun suggestedDestinations(t:TripPackage,d:JSONObject):List<Triple<JSONObject,JSONObject,List<String>>>{
         val entries=bookingDayEntries(t,d).toMutableList()
         for(e in d.arr("events")){
             val booking=t.bookings.firstOrNull{it.str("id")==e.str("bid")}?:continue
@@ -1852,6 +1852,10 @@ class MainActivity : ComponentActivity() {
                 if(seen.add(booking.str("id")+"|"+loc.str("id")))suggestions.add(Triple(booking,loc,actions))
             }
         }
+        return suggestions
+    }
+    @Composable private fun SuggestedDestinations(t:TripPackage,d:JSONObject){
+        val suggestions=suggestedDestinations(t,d)
         if(suggestions.isNotEmpty())TravelCard("Destinazioni dalle prenotazioni","Disponibili senza ricopiare indirizzi. Ordine delle tappe da confermare."){
             for((booking,loc,actions) in suggestions){
                 if(actions.isNotEmpty())Text(actions.joinToString(" / "),color=Muted)
@@ -1899,16 +1903,110 @@ class MainActivity : ComponentActivity() {
         }
     }
     @Composable private fun DailyRoadmapMap(t:TripPackage,d:JSONObject){
-        var expanded by remember(t.id,d.str("date")){mutableStateOf(false)}
-        val positions=d.arr("route_points").mapIndexedNotNull{index,p->roadmapLocation(t,p)?.let{index+1 to it}}
+        val date=d.str("date")
+        val points=d.arr("route_points")
+        val positions=points.mapIndexedNotNull{index,p->roadmapLocation(t,p)?.let{index+1 to JSONObject(it.toString()).put("reached",p.optBoolean("reached"))}}
+        val reached=points.count{it.optBoolean("reached")}
+        val next=points.indexOfFirst{!it.optBoolean("reached")&&roadmapLocation(t,it)!=null}
+        var selectedId by remember(t.id,date){mutableStateOf("")}
+        val selected=points.indexOfFirst{it.str("id")==selectedId}.takeIf{it>=0}?:next.takeIf{it>=0}?:points.indices.firstOrNull()
+        val chosen=selected?.let{points[it]}
+        val chosenLoc=chosen?.let{roadmapLocation(t,it)}
+        var organize by remember(t.id,date){mutableStateOf(false)}
+        var preview by remember(t.id,date,t.revision){mutableStateOf<JSONObject?>(null)}
+        var notice by remember(t.id,date){mutableStateOf("")}
         val cfg=connection
-        val loader:((Int,Int,Int,(Bitmap)->Unit)->Unit)?=if(!offline&&cfg!=null&&session.isNotBlank()){z,x,y,done->
-            val token=session
-            task({val raw=TravelApi(cfg.str("url")).call("/trips/"+segment(t.id)+"/timeline/map/"+z+"/"+x+"/"+y,token,limit=4*1024*1024);BitmapFactory.decodeByteArray(raw,0,raw.size)?:error("Mappa non valida")}){done(it)}
+        val token=session
+        val loader:(suspend (Int,Int,Int)->Bitmap)?=if(!offline&&cfg!=null&&token.isNotBlank()){z,x,y->
+            withContext(Dispatchers.IO){
+                val raw=TravelApi(cfg.str("url")).call("/trips/"+segment(t.id)+"/timeline/map/"+z+"/"+x+"/"+y,token,limit=4*1024*1024)
+                BitmapFactory.decodeByteArray(raw,0,raw.size)?:error("Mappa non valida")
+            }
         }else null
-        TravelCard("Mappa della giornata",if(offline)"Posizioni disponibili nella copia offline" else "Posizioni salvate e cartografia su richiesta"){
-            TextButton(onClick={expanded=!expanded}){Text(if(expanded)"Nascondi mappa" else "Mostra mappa")}
-            if(expanded)RoadmapMap(positions,loader,busy){navigate(it,true)}
+        fun applyPreview(p:JSONObject,choices:List<Int>){
+            if(cfg==null||!canEdit()||busy)return
+            val rows=p.arr("rows")
+            task({
+                val body=JSONObject().put("preview",p.str("preview")).put("choices",JSONArray(choices))
+                val r=TravelApi(cfg.str("url")).obj("/trips/"+segment(t.id)+"/roadmap-apply",token,body)
+                TripPackage(r.getJSONObject("manifest"),r.getJSONObject("state"),emptyMap(),r.getInt("revision"),templates=bookingCatalog(r.optJSONArray("templates")))
+            }){updated->
+                if(current?.id==t.id){current=updated;preview=null;notice="Mappa aggiornata. "+rows.count{it.arr("results").isEmpty()}.let{if(it>0)"$it destinazioni da verificare." else "Tutte le destinazioni individuate."}}
+            }
+        }
+        TravelCard("Mappa della giornata",ItalianDateTime.date(date)+" · "+d.str("place")){
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)){
+                Metric("$reached/${points.size}","Tappe raggiunte",Modifier.weight(1f)){if(reached>0)selectedId=points.first{it.optBoolean("reached")}.str("id")}
+                Metric("${points.size-reached}","Da raggiungere",Modifier.weight(1f)){if(next>=0)selectedId=points[next].str("id")}
+            }
+            if(next>=0)Text("Prossima destinazione: "+(roadmapLocation(t,points[next])?.str("label")?:points[next].str("label")),color=Teal,fontWeight=FontWeight.Bold)
+            if(canEdit()){
+                Action("Prepara mappa della giornata",!busy){
+                    if(cfg==null)return@Action
+                    val refs=JSONArray()
+                    suggestedDestinations(t,d).forEach{(booking,loc,_)->refs.put(JSONObject().put("booking_id",booking.str("id")).put("location_id",loc.str("id")))}
+                    task({
+                        TravelApi(cfg.str("url")).obj("/trips/"+segment(t.id)+"/roadmap-prepare",token,JSONObject().put("revision",t.revision).put("date",date).put("destinations",refs))
+                    }){result->if(current?.id==t.id&&selectedDay==date)preview=result}
+                }
+                Text("Gli indirizzi da geolocalizzare e gli indici cartografici sono inviati a Geoapify tramite il server.",fontSize=11.sp,color=Muted)
+            }
+            if(notice.isNotBlank())Text(notice,color=Teal,fontSize=12.sp)
+            if(offline)Text("Copia offline: tappe e coordinate dell'ultimo download, senza cartografia online o modifiche.",fontSize=12.sp,color=Muted)
+            RoadmapMap(positions,loader,busy,selected?.plus(1)){index->
+                points.getOrNull(index-1)?.let{selectedId=it.str("id")}
+            }
+            if(chosen!=null){
+                HorizontalDivider()
+                Text("Destinazione selezionata",fontSize=13.sp,color=Muted)
+                Text("${selected!!+1}. "+(chosenLoc?.str("label")?:chosen.str("label")),fontSize=20.sp,fontWeight=FontWeight.Bold,color=White)
+                if(chosenLoc!=null){
+                    Text(chosenLoc.str("geocoded_address").ifBlank{chosenLoc.str("address")},color=Muted)
+                    MapActions(chosenLoc)
+                }else Text("Luogo collegato non disponibile.",color=Sand)
+                Text(if(chosen.optBoolean("reached"))"Raggiunta" else "Da raggiungere",color=if(chosen.optBoolean("reached"))Color(0xFF42D69B) else Muted)
+                if(canEdit())Action(if(chosen.optBoolean("reached"))"Segna da raggiungere" else "Segna raggiunta",!busy){roadmapProgress(t,date,chosen)}
+            }
+            Text("Elenco tappe",fontWeight=FontWeight.Bold,color=White)
+            points.forEachIndexed{index,p->
+                val loc=roadmapLocation(t,p)
+                val label=loc?.str("label")?:p.str("label")
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if(selected==index)Color(0xFF24577B) else Color(0xFF19374E)).clickable{selectedId=p.str("id")}.padding(10.dp),verticalAlignment=Alignment.CenterVertically){
+                    Box(Modifier.size(32.dp).clip(RoundedCornerShape(20.dp)).background(if(p.optBoolean("reached"))Color(0xFF159765) else Color(0xFF1689D0)),contentAlignment=Alignment.Center){Text("${index+1}",color=Color.White,fontWeight=FontWeight.Bold)}
+                    Column(Modifier.weight(1f).padding(horizontal=9.dp)){
+                        Text(label,color=White,fontWeight=FontWeight.SemiBold)
+                        Text(if(p.optBoolean("reached"))"Raggiunta" else if(loc==null||!loc.optDouble("lat").isFinite()||!loc.optDouble("lon").isFinite())"Coordinate da verificare" else "Da raggiungere",color=Muted,fontSize=12.sp)
+                    }
+                    if(p.optBoolean("reached"))Icon(Icons.Default.CheckCircle,"Raggiunta",tint=Color(0xFF42D69B))
+                }
+            }
+            TextButton(onClick={organize=!organize}){Text(if(organize)"Chiudi organizzazione tappe" else "Organizza tappe")}
+        }
+        if(organize){RoadmapStops(t,d);SuggestedDestinations(t,d)}
+        val pending=preview
+        if(pending!=null){
+            val rows=pending.arr("rows")
+            val ambiguous=rows.any{it.arr("results").size>1}
+            val choices=remember(pending){mutableStateListOf<Int>().apply{addAll(rows.map{when(it.arr("results").size){0->-1;1->0;else->-2}})}}
+            LaunchedEffect(pending,busy){if(!busy&&!ambiguous){preview=null;applyPreview(pending,choices.toList())}}
+            if(ambiguous)AlertDialog(onDismissRequest={preview=null},title={Text("Conferma località ambigue")},text={
+                Column(Modifier.heightIn(max=400.dp).verticalScroll(rememberScrollState())){
+                    Text("Scegli soltanto i risultati ambigui. Le coordinate già confermate restano invariate.")
+                    rows.forEachIndexed{i,row->
+                        val results=row.arr("results")
+                        if(results.size>1){
+                            Text(row.str("label"),fontWeight=FontWeight.Bold)
+                            results.forEachIndexed{j,result->
+                                Row(Modifier.fillMaxWidth().clickable{choices[i]=j},verticalAlignment=Alignment.CenterVertically){
+                                    RadioButton(selected=choices[i]==j,onClick={choices[i]=j})
+                                    Text(result.str("address"),fontSize=13.sp)
+                                }
+                            }
+                        }else if(results.isEmpty())Text(row.str("label")+" · Non individuata",color=Sand)
+                    }
+                }
+            },confirmButton={TextButton(onClick={applyPreview(pending,choices.toList());preview=null},enabled=!busy&&choices.none{it==-2}){Text("Conferma e salva mappa")}},
+              dismissButton={TextButton(onClick={preview=null}){Text("Annulla")}})
         }
     }
     private fun explicitClock(value:String):Int?{
@@ -1926,9 +2024,9 @@ class MainActivity : ComponentActivity() {
         Text("Roadmap",fontSize=26.sp,fontWeight=FontWeight.ExtraBold)
         Row(Modifier.fillMaxWidth().heightIn(min=48.dp),verticalAlignment=Alignment.CenterVertically) {
             val i=t.days.indexOfFirst{it.str("date")==selectedDay}
-            IconButton(onClick={if(i>0)selectedDay=t.days[i-1].str("date")},enabled=i>0){Icon(Icons.Default.ArrowBack,"Giorno precedente")}
+            IconButton(onClick={if(i>0)selectedDay=t.days[i-1].str("date")},enabled=!busy&&i>0){Icon(Icons.Default.ArrowBack,"Giorno precedente")}
             Text(ItalianDateTime.date(selectedDay).ifBlank{"Nessuna giornata"},Modifier.weight(1f),color=Teal,fontSize=19.sp,fontWeight=FontWeight.Bold)
-            IconButton(onClick={if(i>=0&&i<t.days.lastIndex)selectedDay=t.days[i+1].str("date")},enabled=i>=0&&i<t.days.lastIndex){Icon(Icons.Default.ArrowForward,"Giorno successivo")}
+            IconButton(onClick={if(i>=0&&i<t.days.lastIndex)selectedDay=t.days[i+1].str("date")},enabled=!busy&&i>=0&&i<t.days.lastIndex){Icon(Icons.Default.ArrowForward,"Giorno successivo")}
         }
         val d=t.days.firstOrNull{it.str("date")==selectedDay}?:return
         if(canEdit()) {
@@ -1939,8 +2037,6 @@ class MainActivity : ComponentActivity() {
             Photo(t.manifest.optJSONObject("travel_photos")?.optJSONObject("day:"+selectedDay))
             if(d.str("place").isNotBlank())Pill(d.str("place"))
         }
-        RoadmapStops(t,d)
-        SuggestedDestinations(t,d)
         DailyRoadmapMap(t,d)
         BookingSchedule(t,d)
         Text("Programma della giornata",fontSize=20.sp,fontWeight=FontWeight.Bold)
@@ -1996,7 +2092,7 @@ class MainActivity : ComponentActivity() {
     @Composable private fun Location(b:JSONObject) {
         Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(9.dp)) {
             Icon(Icons.Default.Place,null,tint=Teal)
-            Column(Modifier.weight(1f)) { Text(b.str("label").ifBlank{b.str("place")},fontWeight=FontWeight.SemiBold,color=White);Text(b.str("address"),color=Muted,fontSize=12.sp) }
+            Column(Modifier.weight(1f)) { Text(b.str("label").ifBlank{b.str("place")},fontWeight=FontWeight.SemiBold,color=White);Text(b.str("geocoded_address").ifBlank{b.str("address")},color=Muted,fontSize=12.sp) }
         }
         MapActions(b)
     }
