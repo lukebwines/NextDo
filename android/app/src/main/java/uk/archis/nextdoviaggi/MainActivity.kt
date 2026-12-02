@@ -1723,6 +1723,62 @@ class MainActivity : ComponentActivity() {
             TripPackage(r.getJSONObject("manifest"),r.getJSONObject("state"),emptyMap(),r.getInt("revision"),templates=bookingCatalog(r.optJSONArray("templates")))
         }){updated->current=updated}
     }
+    private fun bookingDates(value:String):List<String>{
+        val months=listOf("gennaio","febbraio","marzo","aprile","maggio","giugno","luglio","agosto","settembre","ottobre","novembre","dicembre")
+        val dates=mutableSetOf<String>()
+        fun add(y:String,m:Int,d:String){try{dates.add(LocalDate.of(y.toInt(),m,d.toInt()).toString())}catch(_:Exception){}}
+        val text=value.lowercase()
+        Regex("""\b(\d{4})-(\d{2})-(\d{2})\b""").findAll(text).forEach{a->add(a.groupValues[1],a.groupValues[2].toInt(),a.groupValues[3])}
+        Regex("""\b(\d{1,2})/(\d{1,2})/(\d{4})\b""").findAll(text).forEach{a->add(a.groupValues[3],a.groupValues[2].toInt(),a.groupValues[1])}
+        val month=months.joinToString("|")
+        Regex("""\b(\d{1,2})(?:\s*[-–—]\s*(\d{1,2}))?\s+($month)\s+(\d{4})\b""").findAll(text).forEach{a->
+            val m=months.indexOf(a.groupValues[3])+1
+            add(a.groupValues[4],m,a.groupValues[1])
+            if(a.groupValues[2].isNotBlank())add(a.groupValues[4],m,a.groupValues[2])
+        }
+        return dates.sorted()
+    }
+    private fun bookingDayEntries(t:TripPackage,d:JSONObject):List<Pair<JSONObject,List<String>>>{
+        return t.bookings.mapNotNull{b->
+            val kind=bookingModel(b,t.templates).id
+            if(kind in listOf("insurance","esim","flight","train")||Regex("annullat|cancellat|cancelled",RegexOption.IGNORE_CASE).containsMatchIn(b.str("status")))return@mapNotNull null
+            val pairs=when(kind){
+                "hotel"->listOf("Check-in" to """^check[\s-]*in$""","Check-out" to """^check[\s-]*out$""")
+                "car"->listOf("Ritiro" to "^ritiro$","Riconsegna" to "^riconsegna$")
+                "parking"->listOf("Ingresso" to "^ingresso$","Uscita" to "^uscita$")
+                else->emptyList()
+            }
+            val fields=mutableListOf<Pair<String,String>>()
+            for(key in listOf("lines","fields")){
+                val a=b.optJSONArray(key)?:continue
+                for(i in 0 until a.length()){val pair=a.optJSONArray(i)?:continue;fields.add(pair.optString(0) to pair.optString(1))}
+            }
+            val dates=bookingDates(b.str("date"))
+            val actions=mutableListOf<String>()
+            for((i,pair) in pairs.withIndex()){
+                val explicit=fields.filter{Regex(pair.second,RegexOption.IGNORE_CASE).matches(it.first.trim())}.flatMap{bookingDates(it.second)}.distinct()
+                val day=if(explicit.size==1)explicit[0] else if(explicit.isEmpty()&&dates.size==2)dates[i] else null
+                if(day==d.str("date"))actions.add(pair.first)
+            }
+            if(actions.isEmpty()&&dates.size==1&&dates[0]==d.str("date"))actions.add("Prenotazione")
+            if(actions.isEmpty())null else b to actions.toList()
+        }
+    }
+    @Composable private fun BookingSchedule(t:TripPackage,d:JSONObject){
+        val linked=d.arr("events").map{it.str("bid")}.toSet()
+        val pending=bookingDayEntries(t,d).filter{it.first.str("id") !in linked}
+        if(pending.isNotEmpty()){
+            Text("Prenotazioni della giornata",fontSize=20.sp,fontWeight=FontWeight.Bold)
+            Text("Ricavate automaticamente dalle prenotazioni.",color=Muted)
+            for((b,actions) in pending)TravelCard(b.str("title"),actions.joinToString(" / ")+" · "+b.str("date")){
+                val locations=b.arr("locations")
+                if(locations.isNotEmpty())locations.forEach{Location(it)} else MapActions(b)
+                var expanded by remember(t.id,d.str("date"),b.str("id")){mutableStateOf(false)}
+                TextButton(onClick={expanded=!expanded}){Text(if(expanded)"Nascondi documenti" else "Documenti e dettagli")}
+                if(expanded)bookingDocuments(b).forEach{(name,label)->Action(label){viewPdf(name)}}
+            }
+        }
+    }
     @Composable private fun RoadmapStops(t:TripPackage,d:JSONObject){
         val points=d.arr("route_points")
         val next=points.firstOrNull{!it.optBoolean("reached")&&roadmapLocation(t,it)!=null}
@@ -1768,6 +1824,7 @@ class MainActivity : ComponentActivity() {
             if(d.str("place").isNotBlank())Pill(d.str("place"))
         }
         RoadmapStops(t,d)
+        BookingSchedule(t,d)
         Text("Programma della giornata",fontSize=20.sp,fontWeight=FontWeight.Bold)
         for((eventIndex,e) in d.arr("events").withIndex()) {
             val booking=t.bookings.firstOrNull{it.str("id")==e.str("bid")}
@@ -2186,6 +2243,11 @@ class MainActivity : ComponentActivity() {
                 Text("Archivio offline in sola lettura; puoi accodare nuove spese cifrate sul telefono.",color=Muted)
                 Action("Registra spesa offline",!busy&&queueProblem.isBlank()){edit("expense",JSONObject().put("_quick",true).put("currency",currency.ifBlank{"EUR"}).put("status","Pagata").put("date",LocalDate.now().toString()))}
             }
+        }
+        val linkedBookings=expenses.map{it.str("booking_id")}.toSet()
+        val unlinkedBookings=t.bookings.filter{it.str("price").isNotBlank()&&it.str("id") !in linkedBookings&&!Regex("annullat|cancellat|cancelled",RegexOption.IGNORE_CASE).containsMatchIn(it.str("status"))}
+        if(unlinkedBookings.isNotEmpty())TravelCard("Importi delle prenotazioni da riconciliare","Importi originali non sommati ai totali per evitare duplicazioni o cambi presunti."){
+            for(booking in unlinkedBookings)Text(booking.str("title")+" · "+booking.str("price"))
         }
         if(queueProblem.isNotBlank())Text(queueProblem,color=Sand)
         if(pendingExpenses.isNotEmpty())TravelCard("Spese da sincronizzare",pendingExpenses.size.toString()+" voci locali · non ancora incluse nei totali del server"){
