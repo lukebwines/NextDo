@@ -465,7 +465,7 @@ def main():
      assert weather_page.locator('.roadmap-map .roadmap-marker').count()==1
      weather_page.get_by_role('button',name='Los Angeles',exact=True).click()
      assert weather_page.locator('.roadmap-map .roadmap-marker').count()==2
-     weather_page.get_by_role('button',name='Panoramica',exact=True).click()
+     weather_page.locator('.roadmap-area-tabs').get_by_role('button',name='Panoramica',exact=True).click()
      assert weather_page.locator('.roadmap-map .roadmap-marker').count()==3
      weather_page.locator('.roadmap-map .roadmap-marker').first.click()
      selected=weather_page.locator('.roadmap-selected-detail')
