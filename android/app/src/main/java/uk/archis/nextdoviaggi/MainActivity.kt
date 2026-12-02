@@ -1787,6 +1787,32 @@ class MainActivity : ComponentActivity() {
             if(actions.isEmpty())null else b to actions.toList()
         }
     }
+    private fun reconcileBooking(t:TripPackage,kind:String,index:Int,booking:JSONObject,day:String=""){
+        if(!canEdit()||busy)return
+        val cfg=connection?:return
+        val token=session
+        task({
+            val body=JSONObject().put("revision",t.revision).put("kind",kind).put("index",index).put("booking_id",booking.str("id")).put("date",day)
+            val r=TravelApi(cfg.str("url")).obj("/trips/"+segment(t.id)+"/reconcile-booking",token,body)
+            TripPackage(r.getJSONObject("manifest"),r.getJSONObject("state"),emptyMap(),r.getInt("revision"),templates=bookingCatalog(r.optJSONArray("templates")))
+        }){current=it}
+    }
+    @Composable private fun ReconcileBookingPicker(t:TripPackage,booking:JSONObject,kind:String,rows:List<JSONObject>,day:String=""){
+        val key=if(kind=="event")"bid" else "booking_id"
+        val available=rows.withIndex().filter{it.value.str(key).isBlank()}
+        if(!canEdit()||available.isEmpty())return
+        var opened by remember(t.id,t.revision,booking.str("id"),kind,day){mutableStateOf(false)}
+        TextButton(onClick={opened=true},enabled=!busy){Text(if(kind=="event")"Collega evento esistente" else "Collega spesa esistente")}
+        if(opened)AlertDialog(onDismissRequest={opened=false},title={Text("Collega a "+booking.str("title"))},text={
+            Column(Modifier.heightIn(max=360.dp).verticalScroll(rememberScrollState())){
+                Text("Seleziona la voce corrispondente. Nessun testo o importo verrà modificato.",color=Muted)
+                for((index,row) in available){
+                    val label=if(kind=="event")listOf(row.str("time"),row.str("title")).filter{it.isNotBlank()}.joinToString(" · ") else listOf(row.str("title"),row.str("currency"),row.str("amount")).joinToString(" · ")
+                    TextButton(onClick={opened=false;reconcileBooking(t,kind,index,booking,day)},enabled=!busy){Text(label)}
+                }
+            }
+        },confirmButton={TextButton(onClick={opened=false}){Text("Annulla")}})
+    }
     @Composable private fun BookingSchedule(t:TripPackage,d:JSONObject){
         val linked=d.arr("events").map{it.str("bid")}.toSet()
         val pending=bookingDayEntries(t,d).filter{it.first.str("id") !in linked}
@@ -1799,6 +1825,7 @@ class MainActivity : ComponentActivity() {
                 var expanded by remember(t.id,d.str("date"),b.str("id")){mutableStateOf(false)}
                 TextButton(onClick={expanded=!expanded}){Text(if(expanded)"Nascondi documenti" else "Documenti e dettagli")}
                 if(expanded)bookingDocuments(b).forEach{(name,label)->Action(label){viewPdf(name)}}
+                ReconcileBookingPicker(t,b,"event",d.arr("events"),d.str("date"))
             }
         }
     }
@@ -2343,11 +2370,15 @@ class MainActivity : ComponentActivity() {
         if(unlinkedBookings.isNotEmpty())TravelCard("Importi delle prenotazioni da riconciliare","Importi originali non sommati ai totali per evitare duplicazioni o cambi presunti."){
             for(booking in unlinkedBookings){
                 Text(booking.str("title")+" · "+booking.str("price"))
-                if(canEdit())Action("Registra importo",!busy){
+                ReconcileBookingPicker(t,booking,"expense",expenses)
+                var confirmNew by remember(t.id,t.revision,booking.str("id")){mutableStateOf(false)}
+                val registerAmount={
                     val proposal=(bookingPrice(booking.str("price"))?:JSONObject().put("amount","").put("currency","").put("status","Da verificare"))
                     proposal.put("title",booking.str("title")).put("category",booking.str("type")).put("booking_id",booking.str("id")).put("doc",booking.str("doc"))
                     edit("expense",proposal)
                 }
+                if(canEdit())Action("Registra importo",!busy){if(expenses.any{it.str("booking_id").isBlank()})confirmNew=true else registerAmount()}
+                if(confirmNew)AlertDialog(onDismissRequest={confirmNew=false},title={Text("Nuova spesa?")},text={Text("Verifica che l’importo non sia già registrato. Puoi collegare una spesa esistente senza duplicarla.")},confirmButton={TextButton(onClick={confirmNew=false;registerAmount()}){Text("Prosegui")}},dismissButton={TextButton(onClick={confirmNew=false}){Text("Annulla")}})
             }
         }
         if(queueProblem.isNotBlank())Text(queueProblem,color=Sand)
