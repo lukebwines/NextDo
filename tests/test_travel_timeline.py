@@ -104,7 +104,7 @@ def test_timeline_map_tiles_require_private_access_and_return_png(tmp_path, monk
     response = c.get(mobile_tile, headers=session)
     assert response.status_code == 200, response.text
     assert response.headers["content-type"].startswith("image/png")
-    assert response.content.startswith(b"\\x89PNG")
+    assert response.content == png
     assert calls[-1][:3] == (3, 1, 1)
     assert calls == [(3, 1, 1, ""), (3, 1, 1, "")]
     c.close()
