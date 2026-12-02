@@ -469,9 +469,16 @@ def main():
      weather_page.locator('.roadmap-map .roadmap-marker').first.click()
      selected=weather_page.locator('.roadmap-selected-detail')
      selected.get_by_role('button',name='Segna raggiunta',exact=True).click()
+     weather_page.locator('.roadmap-selected-detail').get_by_text('Raggiunta',exact=True).wait_for()
      persisted=check(client.get(trip_url))
      assert persisted['manifest']['days'][0]['route_points'][0]['reached'] is True
+     assert persisted['manifest']['bookings'][0]['price']=='EUR 120,50'
+     assert persisted['manifest']['bookings'][0]['place']=='Synthetic address'
+     parking=next(x for x in persisted['manifest']['bookings'] if x['id']=='synthetic-parking')
+     assert parking['place']=="Via Triestina 216, Ca' Noghera, Venezia, Italy"
+     assert parking['date']==trip_start.isoformat()
      weather_page.locator('.roadmap-selected-detail').get_by_role('button',name='Segna da raggiungere',exact=True).click()
+     weather_page.locator('.roadmap-selected-detail').get_by_text('Da raggiungere',exact=True).wait_for()
      persisted=check(client.get(trip_url))
      assert persisted['manifest']['days'][0]['route_points'][0]['reached'] is False
      for width in (390,360):
