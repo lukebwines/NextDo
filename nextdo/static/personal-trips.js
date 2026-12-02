@@ -766,6 +766,7 @@ const NextDoPersonal=(()=>{
  function resolveRoadPoint(p){
   if(!p.booking_id&&!p.location_id)return p;
   const b=trip.manifest.bookings.find(x=>x.id===p.booking_id);
+  if(b&&/annullat|cancellat|cancelled/i.test(String(b.status||'')))return null;
   const l=b?.locations?.find(x=>x.id===p.location_id);
   return l?{...l,id:p.id,reached:p.reached}:null;
  }
@@ -1227,8 +1228,8 @@ const NextDoPersonal=(()=>{
    const d=m.days.find(x=>x.date===selected)||m.days[0];if(!d)return;
    root.append(el('div',{class:'travel-days'},m.days.map(day=>btn(dayFmt(day.date),()=>{selected=day.date;render(main)},day.date===d.date?'primary':'small'))));
    root.append(card([d.date,d.place,d.headline].filter(Boolean).join(' · '),spotPhoto(m.travel_photos?.['day:'+d.date]),paragraph(d.description),toolbar(btn('Foto della giornata',()=>coverEditor('day:'+d.date,d.place||d.headline),'small'),btn('Modifica giornata',()=>dayEdit(d),'small'),btn('+ Evento',()=>eventEdit(d,{},-1),'primary'))));
-   root.append(roadmapLocations(d));const destinations=suggestedDestinationCard(d);if(destinations)root.append(destinations);root.append(roadmapMap(d),routeCard(d),roadmapDirectory());const schedule=bookingSchedule(d);if(schedule)root.append(schedule);
-   const timeline=el('div',{class:'travel-timeline'});root.append(timeline);
+   root.append(roadmapLocations(d));const destinations=suggestedDestinationCard(d);if(destinations)root.append(destinations);root.append(roadmapMap(d));const routeTools=el('details',{class:'card travel-card roadmap-tools'},[el('summary',{text:'Organizzazione e calcolo percorso'}),routeCard(d)]);root.append(routeTools,roadmapDirectory());const schedule=bookingSchedule(d);if(schedule)root.append(schedule);
+   const timeline=el('div',{class:'travel-timeline'});root.append(node('h2','roadmap-section-title','Programma della giornata'),timeline);
    for(const [i,e] of orderedEvents(d.events||[])){
     const b=m.bookings.find(x=>x.id===e.bid),g=m.guides.find(x=>x.id===e.gid);
     const docs=toolbar(...(b?bookingDocs(b).map(a=>doc(a.file,a.label)):[]),b&&safeLink(b.source,'Fonte'),b&&safeLink(b.extraLink,b.extraLabel||'Link'),g&&doc(g.doc,'PDF guida'),g&&btn('Guide',()=>{tab='guide';render(main)},'small'));
