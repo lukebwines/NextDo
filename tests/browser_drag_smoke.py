@@ -471,7 +471,11 @@ def main():
      selected=weather_page.locator('.roadmap-selected-detail')
      selected.get_by_role('button',name='Segna raggiunta',exact=True).click()
      weather_page.locator('.roadmap-selected-detail').get_by_text('Raggiunta',exact=True).wait_for()
-     persisted=check(client.get(trip_url))
+     def browser_trip():
+      result=weather_page.evaluate("async url=>{const response=await fetch(url,{credentials:'same-origin'});return {status:response.status,data:await response.json()}}",trip_url)
+      assert result['status']==200,result
+      return result['data']
+     persisted=browser_trip()
      assert persisted['manifest']['days'][0]['route_points'][0]['reached'] is True
      assert persisted['manifest']['bookings'][0]['price']=='EUR 120,50'
      assert persisted['manifest']['bookings'][0]['place']=='Synthetic address'
@@ -480,7 +484,7 @@ def main():
      assert parking['date']==trip_start.isoformat()
      weather_page.locator('.roadmap-selected-detail').get_by_role('button',name='Segna da raggiungere',exact=True).click()
      weather_page.locator('.roadmap-selected-detail').get_by_text('Da raggiungere',exact=True).wait_for()
-     persisted=check(client.get(trip_url))
+     persisted=browser_trip()
      assert persisted['manifest']['days'][0]['route_points'][0]['reached'] is False
      weather_page.locator('.roadmap-tools > summary').click()
      route_tools=weather_page.locator('.roadmap-tools')
