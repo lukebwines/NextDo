@@ -769,6 +769,55 @@ const NextDoPersonal=(()=>{
   const l=b?.locations?.find(x=>x.id===p.location_id);
   return l?{...l,id:p.id,reached:p.reached}:null;
  }
+ function bookingDates(value){
+  const text=String(value||'').trim().toLowerCase(),dates=new Set(),months=['gennaio','febbraio','marzo','aprile','maggio','giugno','luglio','agosto','settembre','ottobre','novembre','dicembre'];
+  const add=(y,m,d)=>{const iso=String(y).padStart(4,'0')+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0');const n=new Date(iso+'T00:00:00Z');if(Number.isFinite(n.getTime())&&n.toISOString().slice(0,10)===iso)dates.add(iso)};
+  for(const a of text.matchAll(/\b(\d{4})-(\d{2})-(\d{2})\b/g))add(a[1],a[2],a[3]);
+  for(const a of text.matchAll(/\b(\d{1,2})\/(\d{1,2})\/(\d{4})\b/g))add(a[3],a[2],a[1]);
+  const month=months.join('|');
+  for(const a of text.matchAll(new RegExp('\\b(\\d{1,2})(?:\\s*[-–—]\\s*(\\d{1,2}))?\\s+('+month+')\\s+(\\d{4})\\b','g'))){const m=months.indexOf(a[3])+1;add(a[4],m,a[1]);if(a[2])add(a[4],m,a[2])}
+  return [...dates].sort();
+ }
+ function bookingDayEntries(m,day){
+  const out=[];
+  for(const b of m.bookings||[]){
+   const kind=bookingKind(b);if(['insurance','esim','flight','train'].includes(kind))continue;
+   if(/annullat|cancellat|cancelled/i.test(String(b.status||'')))continue;
+   const fields=[...(b.lines||[]),...(b.fields||[])];
+   const pairs=kind==='hotel'?[['Check-in',/^check[\s-]*in$/i],['Check-out',/^check[\s-]*out$/i]]:kind==='car'?[['Ritiro',/^ritiro$/i],['Riconsegna',/^riconsegna$/i]]:kind==='parking'?[['Ingresso',/^ingresso$/i],['Uscita',/^uscita$/i]]:[];
+   const dates=bookingDates(b.date);
+   const actions=[];
+   if(pairs.length){
+    for(const [i,[label,pattern]] of pairs.entries()){
+     const sources=fields.filter(([k])=>pattern.test(String(k).trim())).map(([,v])=>v),explicit=[...new Set(sources.flatMap(bookingDates))];
+     const date=explicit.length===1?explicit[0]:explicit.length===0&&dates.length===2?dates[i]:null;
+     if(date===day.date)actions.push(label);
+    }
+    if(!actions.length&&dates.length===1&&dates[0]===day.date)actions.push('Prenotazione');
+   }else if(dates.length===1&&dates[0]===day.date)actions.push('Prenotazione');
+   if(actions.length)out.push({booking:b,actions});
+  }
+  return out;
+ }
+ function bookingSchedule(d){
+  const entries=bookingDayEntries(trip.manifest,d),linked=new Set((d.events||[]).map(e=>e.bid).filter(Boolean));
+  const pending=entries.filter(x=>!linked.has(x.booking.id));
+  if(!pending.length)return null;
+  const section=card('Prenotazioni della giornata',paragraph('Ricavate automaticamente dalle date delle prenotazioni. Gli eventi già collegati non sono duplicati.'));
+  for(const {booking:b,actions} of pending){
+   section.append(card(b.title,paragraph(actions.join(' / ')+' · '+(b.date||'')),...(b.locations||[]).map(locationLine),toolbar(!(b.locations||[]).length?navLink(b):null,btn('Apri prenotazione',()=>{focusBooking=b.id;switchTab('prenotazioni')},'small')),el('details',{class:'roadmap-documents'},[el('summary',{text:'Documenti e dettagli'}),toolbar(...bookingDocs(b).map(a=>doc(a.file,a.label)))])));
+  }
+  return section;
+ }
+ function bookingCostCandidates(m){
+  const linked=new Set((m.expenses||[]).map(e=>e.booking_id).filter(Boolean));
+  return (m.bookings||[]).filter(b=>b.price&&!linked.has(b.id)&&!/annullat|cancellat|cancelled/i.test(String(b.status||'')));
+ }
+ function bookingCostCard(m){
+  const candidates=bookingCostCandidates(m);
+  if(!candidates.length)return null;
+  return card('Importi delle prenotazioni da riconciliare',paragraph('Importi originali già registrati nella prenotazione; non sommati ai totali finché non collegati a una spesa, per evitare duplicazioni o cambi presunti.'),...candidates.map(b=>el('div',{class:'travel-mini'},[el('div',{},[node('strong','',b.title),paragraph(b.price)]),btn('Apri prenotazione',()=>{focusBooking=b.id;switchTab('prenotazioni')},'small')])));
+ }
  function roadmapLocations(d){
   const points=d.route_points||[],pending=points.find(p=>!p.reached&&resolveRoadPoint(p));
   const next=pending&&resolveRoadPoint(pending);
@@ -981,7 +1030,7 @@ const NextDoPersonal=(()=>{
  function plannedTimeline(m){
   const today=localDay(),entries=m.days.slice().sort((a,b)=>a.date.localeCompare(b.date));
   const upcoming=entries.filter(d=>d.date>=today),visible=(upcoming.length?upcoming:entries).slice(0,5);
-  return card('Timeline del viaggio',...(visible.length?visible.map(d=>el('button',{class:'elegance-timeline-row',type:'button',onclick:()=>{selected=d.date;switchTab('giornata')}},[node('span','timeline-date',dayFmt(d.date)),el('div',{},[node('strong','',[d.place,d.headline].filter(Boolean).join(' · ')||'Programma da definire'),...(m.bookings||[]).filter(b=>String(b.date||'').slice(0,10)===d.date).map(b=>node('p','sub',[b.type,b.title].filter(Boolean).join(' · ')))]),ico('chevron')])):[paragraph('Itinerario non ancora definito.')]),btn('Tutte le giornate',()=>switchTab('giornata'),'small'),btn('Tutte le prenotazioni',()=>switchTab('prenotazioni'),'small'));
+  return card('Timeline del viaggio',...(visible.length?visible.map(d=>el('button',{class:'elegance-timeline-row',type:'button',onclick:()=>{selected=d.date;switchTab('giornata')}},[node('span','timeline-date',dayFmt(d.date)),el('div',{},[node('strong','',[d.place,d.headline].filter(Boolean).join(' · ')||'Programma da definire'),...bookingDayEntries(m,d).map(({booking:b,actions})=>node('p','sub',[actions.join(' / '),b.title].filter(Boolean).join(' · ')))]),ico('chevron')])):[paragraph('Itinerario non ancora definito.')]),btn('Tutte le giornate',()=>switchTab('giornata'),'small'),btn('Tutte le prenotazioni',()=>switchTab('prenotazioni'),'small'));
  }
  function weatherCard(m){
   const token=generation,id=m.trip.id;
@@ -1096,7 +1145,7 @@ const NextDoPersonal=(()=>{
   }else if(tab==='timeline'){
    timelineView(root,tr);
   }else if(tab==='spese'){
-   root.append(...budgetCards(m));
+   root.append(...budgetCards(m));const bookingCosts=bookingCostCard(m);if(bookingCosts)root.append(bookingCosts);
    for(const [i,e] of (m.expenses||[]).entries())root.append(card(e.title,paragraph([e.date?dayFmt(e.date):'',e.category,e.currency+' '+e.amount,e.status||'Da verificare',e.notes].filter(Boolean).join(' · ')),paragraph(m.bookings.find(b=>b.id===e.booking_id)?.title||''),paragraph(e.fx_source?e.fx_source+' · '+e.fx_date:''),toolbar(doc(e.doc),btn('Modifica',()=>expenseEditor(e,i),'small'),btn('Elimina',()=>deleteExpense(i),'small'))));
   }else if(tab==='prenotazioni'){
    root.append(toolbar(btn('+ Prenotazione',()=>bookingEdit({},-1),'primary'),btn('Acquisisci con AI',aiEditor,'primary'),btn('Gestisci tipologie',templateManager,'small')));
@@ -1113,7 +1162,7 @@ const NextDoPersonal=(()=>{
    const d=m.days.find(x=>x.date===selected)||m.days[0];if(!d)return;
    root.append(el('div',{class:'travel-days'},m.days.map(day=>btn(dayFmt(day.date),()=>{selected=day.date;render(main)},day.date===d.date?'primary':'small'))));
    root.append(card([d.date,d.place,d.headline].filter(Boolean).join(' · '),spotPhoto(m.travel_photos?.['day:'+d.date]),paragraph(d.description),toolbar(btn('Foto della giornata',()=>coverEditor('day:'+d.date,d.place||d.headline),'small'),btn('Modifica giornata',()=>dayEdit(d),'small'),btn('+ Evento',()=>eventEdit(d,{},-1),'primary'))));
-   root.append(roadmapLocations(d),roadmapMap(d),routeCard(d),roadmapDirectory());
+   root.append(roadmapLocations(d),roadmapMap(d),routeCard(d),roadmapDirectory());const schedule=bookingSchedule(d);if(schedule)root.append(schedule);
    const timeline=el('div',{class:'travel-timeline'});root.append(timeline);
    for(const [i,e] of d.events.entries()){
     const b=m.bookings.find(x=>x.id===e.bid),g=m.guides.find(x=>x.id===e.gid);
