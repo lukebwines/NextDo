@@ -1792,6 +1792,35 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+    @Composable private fun SuggestedDestinations(t:TripPackage,d:JSONObject){
+        val entries=bookingDayEntries(t,d).toMutableList()
+        for(e in d.arr("events")){
+            val booking=t.bookings.firstOrNull{it.str("id")==e.str("bid")}?:continue
+            if(entries.none{it.first.str("id")==booking.str("id")}&&bookingModel(booking,t.templates).id !in listOf("insurance","esim")&&!Regex("annullat|cancellat|cancelled",RegexOption.IGNORE_CASE).containsMatchIn(booking.str("status")))entries.add(booking to emptyList())
+        }
+        val points=d.arr("route_points")
+        val seen=mutableSetOf<String>()
+        val suggestions=mutableListOf<Pair<JSONObject,List<String>>>()
+        for((booking,actions) in entries){
+            val kind=bookingModel(booking,t.templates).id
+            val locations=booking.arr("locations")
+            var selected=locations.filter{bookingDates(it.str("time"))==listOf(d.str("date"))}
+            if(selected.isEmpty()&&locations.size==1&&bookingDates(locations[0].str("time")).isEmpty()&&kind !in listOf("flight","train"))selected=locations
+            if(selected.isEmpty()&&kind in listOf("flight","train","car","parking"))selected=locations.filter{loc->bookingDates(loc.str("time")).isEmpty()&&actions.any{it.equals(loc.str("role").trim(),ignoreCase=true)}}
+            if(selected.isEmpty()&&locations.isEmpty()&&kind !in listOf("flight","train")&&mapQuery(booking).isNotBlank())selected=listOf(JSONObject().put("label",booking.str("title")).put("address",booking.str("place")).put("map",booking.str("map")))
+            for(loc in selected){
+                if(points.any{it.str("booking_id")==booking.str("id")&&(loc.str("id").isBlank()||it.str("location_id")==loc.str("id"))})continue
+                if(mapQuery(loc).isBlank()&&loc.str("map").isBlank())continue
+                if(seen.add(booking.str("id")+"|"+loc.str("id")))suggestions.add(loc to actions)
+            }
+        }
+        if(suggestions.isNotEmpty())TravelCard("Destinazioni dalle prenotazioni","Disponibili senza ricopiare indirizzi. Ordine delle tappe da confermare."){
+            for((loc,actions) in suggestions){
+                if(actions.isNotEmpty())Text(actions.joinToString(" / "),color=Muted)
+                Location(loc)
+            }
+        }
+    }
     @Composable private fun RoadmapStops(t:TripPackage,d:JSONObject){
         val points=d.arr("route_points")
         val next=points.firstOrNull{!it.optBoolean("reached")&&roadmapLocation(t,it)!=null}
@@ -1837,6 +1866,7 @@ class MainActivity : ComponentActivity() {
             if(d.str("place").isNotBlank())Pill(d.str("place"))
         }
         RoadmapStops(t,d)
+        SuggestedDestinations(t,d)
         BookingSchedule(t,d)
         Text("Programma della giornata",fontSize=20.sp,fontWeight=FontWeight.Bold)
         for((eventIndex,e) in d.arr("events").withIndex()) {
