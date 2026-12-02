@@ -59,3 +59,47 @@ def test_timeline_archive_and_mobile_read(tmp_path):
     assert c.post(p+"/trips/import",headers=h,files={"file":("test.zip",full,"application/zip")}).status_code==200
     assert c.get(web+"/timeline").json()["data"]==b
     c.close()
+
+
+def test_timeline_map_tiles_require_private_access_and_return_png(tmp_path, monkeypatch):
+    from app import personal_travel_tools
+
+    calls = []
+
+    def fake_tile(z, x, y, key):
+        calls.append((z, x, y, key))
+        return b"\\x89PNG\\r\\n\\x1a\\nsynthetic-map"
+
+    monkeypatch.setattr(personal_travel_tools, "diary_tile", fake_tile)
+    c, h = init(tmp_path)
+    p = "/api/personal"
+    mobile = "/api/mobile/v1"
+    assert c.post(p + "/unlock", headers=h, json={"pin": "123456", "confirm": "123456"}).status_code == 200
+    raw, manifest = sample()
+    assert c.post(p + "/trips/import", headers=h, files={"file": ("test.zip", raw, "application/zip")}).status_code == 200
+
+    tid = manifest["trip"]["id"]
+    web_tile = p + "/trips/" + tid + "/timeline/map/3/1/1"
+    response = c.get(web_tile)
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"].startswith("image/png")
+    assert response.content.startswith(b"\\x89PNG")
+    assert calls[-1][:3] == (3, 1, 1)
+
+    code = c.post(p + "/mobile/pair", headers=h).json()["code"]
+    device = c.post(mobile + "/pair", json={"code": code}).json()
+    token = c.post(
+        mobile + "/unlock",
+        headers={"Authorization": "Bearer " + device["device_token"]},
+        json={"pin": "123456"},
+    ).json()
+    session = {"Authorization": "Bearer " + token["session_token"]}
+    mobile_tile = mobile + "/trips/" + tid + "/timeline/map/3/1/1"
+    assert c.get(mobile_tile).status_code == 401
+    response = c.get(mobile_tile, headers=session)
+    assert response.status_code == 200, response.text
+    assert response.headers["content-type"].startswith("image/png")
+    assert response.content.startswith(b"\\x89PNG")
+    assert calls[-1][:3] == (3, 1, 1)
+    assert calls == [(3, 1, 1, ""), (3, 1, 1, "")]
+    c.close()

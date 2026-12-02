@@ -430,6 +430,24 @@ def main():
      weather_page.locator('.roadmap-map > summary').click()
      assert weather_page.locator('.roadmap-map svg').is_visible()
      assert weather_page.locator('.roadmap-map svg text').first.text_content()=='1'
+     # The map stays local until the user explicitly accepts the tile request.
+     tile_requests=[]
+     tile_image=io.BytesIO()
+     Image.new('RGB',(768,768),(220,230,238)).save(tile_image,format='PNG')
+     tile_png=tile_image.getvalue()
+     def fake_map_tile(route):
+      tile_requests.append(route.request.url)
+      route.fulfill(status=200,content_type='image/png',body=tile_png)
+     weather_page.route('**/api/personal/trips/*/timeline/map/*/*/*',fake_map_tile)
+     map_load=weather_page.locator('.roadmap-map').get_by_role('button',name='Carica cartografia Geoapify',exact=True)
+     weather_page.once('dialog',lambda dialog:dialog.dismiss())
+     map_load.click()
+     assert tile_requests==[]
+     weather_page.once('dialog',lambda dialog:dialog.accept())
+     map_load.click()
+     weather_page.get_by_text('Geoapify · © OpenMapTiles · © OpenStreetMap contributors',exact=True).wait_for()
+     assert len(tile_requests)==1
+     weather_page.unroute('**/api/personal/trips/*/timeline/map/*/*/*',fake_map_tile)
      for width in (390,360):
       weather_page.set_viewport_size({'width':width,'height':844})
       assert weather_page.locator('.roadmap-next').is_visible()

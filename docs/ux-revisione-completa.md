@@ -98,3 +98,46 @@ Paginazione visuale di 50 elementi nelle liste professionali e personali, conteg
 - Riconciliazione Android di eventi e spese già esistenti: scelta esplicita, nuova API autenticata, controllo di revisione e divieto di sovrascrivere un collegamento. Conservazione dei testi, importi, PDF e prenotazioni. Avviso prima di creare una spesa potenzialmente duplicata. Il Web dispone già dei selettori. Nessuna riconciliazione automatica dei dati reali effettuata.
 - Revisione Roadmap Web: gerarchia destinazione/programma, strumenti percorso espandibili, focus e dimensioni dei comandi mobile. Le prenotazioni annullate non sono risolte come destinazioni collegate dal Web, APK o calcolo server. Test Chromium aggiunto per mappa numerata e larghezze 360/390 px; test API per riconciliazione e conservazione dati.
 - Baseline precedente 0825f49: tutti e tre i workflow superati. Verificare esiti dei nuovi commit, layout Android su dispositivo e audit residuo complessivo prima di dichiarare stabile la versione. Nessun merge, rilascio o intervento sulla produzione.
+
+
+## Chiusura audit codice e preparazione rilascio – 02/12/2026
+
+### Baseline verificata
+- Pull request #83, ancora in bozza, base `main` al commit `da70e56c3778ff4322e6ae7f2966071a872f27c9`.
+- Candidato esaminato: `4bd520d43b3ba546c130917c98e45ea293bfb390`.
+- Versioni candidate: Web 0.2.28; Android 0.2.20, versionCode 35.
+- Versioni stabili ancora pubblicate: Web 0.2.27 e Android 0.2.19.
+- Nessun merge, deploy, aggiornamento database o modifica dei viaggi reali effettuati.
+
+### Evidenze CI sul candidato prima dell'estensione dei test
+- API/regressioni: 182 test superati; 1.161 warning. I log comprendono avvisi di deprecazione, tra cui gli handler FastAPI `on_event`; non sono errori di test.
+- Chromium: smoke test superato, inclusi paginazione sintetica a 511 elementi, calendario, note, prenotazioni e Roadmap responsive a 360, 390 e 1365 px.
+- Android: `compileDebugKotlin`, `lintRelease`, `testReleaseUnitTest` e `assembleRelease` superati.
+- Emulatore: il test strumentale precedente renderizzava il componente `RoadmapMap` isolato con coordinate sintetiche e senza loader cartografico. Non verificava il caricamento delle tessere, la schermata completa dell'app o il Galaxy A37.
+- Artifact visivo disponibile nel workflow Android: `android-roadmap-visual`.
+
+### Estensione dell'audit introdotta in questo commit
+- API: aggiunto un test con tessera PNG sintetica per verificare risposta Web e Android, MIME type e autenticazione della mappa. Nessuna chiamata a Geoapify nei test.
+- Chromium: aggiunta la verifica del consenso esplicito alla cartografia; il test usa una tessera PNG sintetica e verifica che la richiesta non parta se l'utente rifiuta.
+- Android: aggiunto un test del componente per verificare che il caricamento non parta prima della conferma e che il callback restituisca una bitmap. Il test resta di componente, non sostituisce la prova sull'app installata.
+- Gli esiti delle nuove prove devono essere acquisiti dai workflow generati da questo commit prima di considerare chiusa la verifica automatica.
+
+### Esito dell'audit funzionale e limiti residui
+- La Roadmap Web ricava le giornate dalle prenotazioni, distingue importi preventivati e spese effettive e non duplica gli eventi già collegati. Le date ambigue non sono attribuite automaticamente.
+- Le tappe collegate risolvono le coordinate dal luogo salvato nella prenotazione; una prenotazione annullata o un luogo non più disponibile non deve generare una destinazione navigabile.
+- Il servizio cartografico usa la chiave Geoapify configurata nell'Area personale e il proxy server; l'interfaccia chiede conferma prima della richiesta. I test sintetici non dimostrano che la chiave reale sia configurata né che il servizio esterno risponda dal dispositivo.
+- La riconciliazione di eventi e spese è esplicita e protetta da revisione; nessuna riconciliazione automatica dei dati reali è stata eseguita.
+- Il test browser non equivale a una verifica completa di tutte le schermate, di entrambi i temi e dell'accessibilità. Le prestazioni su Raspberry con archivi reali molto grandi non sono state misurate.
+
+### Gate operativi prima del rilascio
+1. Acquisire gli esiti CI sul commit di audit aggiornato e correggere eventuali regressioni.
+2. Verificare su Galaxy A37 l'apertura del viaggio, Roadmap, tappe, navigazione, consenso e caricamento cartografico reale, comportamento offline e documenti.
+3. Verificare con la chiave Geoapify effettivamente configurata che Web e APK carichino le tessere; non inviare il programma del viaggio al servizio.
+4. Effettuare un backup Home Assistant/Supervisor e verificare che comprenda database, allegati, configurazione e segreti necessari; predisporre e documentare il rollback. La prova di ripristino reale è ancora da eseguire.
+5. Verificare la disponibilità dei secrets di firma Android `ANDROID_KEYSTORE_B64` e `ANDROID_KEYSTORE_PASSWORD`. I relativi valori non sono leggibili tramite il connettore GitHub.
+6. Dopo l'integrazione in `main`, eseguire il workflow manuale di firma con versione 0.2.20 e `publish=false` come preflight; solo dopo esito positivo, eseguirlo con `publish=true` per pubblicare `android-v0.2.20`.
+7. Aggiornare l'add-on Web 0.2.28 solo dopo il backup e verificare la versione effettivamente installata. Installare l'APK 0.2.20 solo dopo la pubblicazione firmata e la verifica del certificato.
+8. Mantenere NextDo Connect in sola lettura; le scritture reali restano fuori da questo rilascio.
+
+### Decisione di rilascio
+Il controllo del codice e la CI automatizzata costituiscono la base per il rilascio, ma non sostituiscono i gate operativi sopra elencati. La PR #83 resta in bozza fino al loro completamento. Nessuna versione intermedia deve essere distribuita.

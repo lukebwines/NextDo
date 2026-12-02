@@ -54,4 +54,38 @@ class RoadmapVisualTest {
         compose.onAllNodesWithText("Naviga")[0].performScrollTo().performClick()
         compose.runOnIdle{assertEquals("Tappa sintetica A",navigated)}
     }
+
+    @Test fun mapTilesRequireExplicitConsent() {
+        val location = JSONObject().put("label", "Tappa sintetica").put("lat", 45.0).put("lon", 10.0)
+        val tile = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888)
+        var requests = 0
+        var coordinates = listOf(-1, -1, -1)
+        val loader: (Int, Int, Int, (Bitmap) -> Unit) -> Unit = { z, x, y, done ->
+            requests++
+            coordinates = listOf(z, x, y)
+            done(tile)
+        }
+        compose.setContent {
+            MaterialTheme(colorScheme = darkColorScheme()) {
+                Surface(Modifier.fillMaxSize()) {
+                    RoadmapMap(listOf(1 to location), loader, false) {}
+                }
+            }
+        }
+        compose.onNodeWithText("Carica cartografia Geoapify").performClick()
+        compose.onNodeWithText("Caricare la cartografia?").assertExists()
+        compose.onNodeWithText("Annulla").performClick()
+        compose.runOnIdle { assertEquals(0, requests) }
+
+        compose.onNodeWithText("Carica cartografia Geoapify").performClick()
+        compose.onNodeWithText("Carica").performClick()
+        compose.waitForIdle()
+        compose.runOnIdle {
+            assertEquals(1, requests)
+            assertEquals(true, coordinates[0] in 0..18)
+            assertEquals(true, coordinates[1] in 0 until (1 shl coordinates[0]))
+            assertEquals(true, coordinates[2] in 0 until (1 shl coordinates[0]))
+        }
+        compose.onNodeWithText("Geoapify · © OpenMapTiles · © OpenStreetMap contributors").assertExists()
+    }
 }
