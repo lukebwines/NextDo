@@ -181,6 +181,20 @@ def register(app,*,db,mutex,conn,allowed,ph,load,read_archive,save,new_manifest,
  def mobile_templates(req:Request):
   owner=auth(req)["owner"]
   with db() as c:return {"templates":template_catalog(c,owner)}
+ @app.post("/api/mobile/v1/trips/{tid}/roadmap-progress")
+ def roadmap_progress(tid:str,req:Request,b:dict):
+  rev=b.get("revision");reached=b.get("reached");ident=b.get("id")
+  if type(rev)!=int or type(reached)!=bool or not isinstance(ident,str):fail(400,"Stato tappa non valido")
+  with db() as c:
+   owner=auth(req)["owner"];r=load(c,owner,tid)
+   if r["revision"]!=rev:fail(409,"Il viaggio è stato modificato: ricaricare")
+   m,state,files=read_archive(r["archive"])
+   day=next((d for d in m.get("days",[]) if d["date"]==b.get("date")),None)
+   point=next((p for p in day.get("route_points",[]) if p.get("id")==ident),None) if day else None
+   if point is None:fail(404,"Tappa non trovata")
+   point["reached"]=reached
+   revision=save(c,owner,m,state,files,rev)
+   return {"revision":revision,"manifest":m,"state":state,"templates":template_catalog(c,owner)}
  @app.post("/api/mobile/v1/trips/{tid}/edit")
  def edit_mobile(tid:str,req:Request,b:dict):
   rev=b.get("revision");kind=b.get("kind");fields=b.get("fields")
