@@ -74,3 +74,9 @@ Paginazione visuale di 50 elementi nelle liste professionali e personali, conteg
 - Modifica strutturale dei campi personalizzati di una prenotazione (aggiunta e rimozione) considerata una bozza non salvata.
 - Verifica Chromium aggiunta: annullare la chiusura di una prenotazione modificata conserva il titolo, confermare permette di uscire senza salvare. Test automatici dei nuovi commit da verificare.
 - Baseline precedente `64de27c1ad8920afb7f87c81521885b8acde0e1e`: CI API 180 test superati (1145 warning), Chromium e Android superati. Non costituisce prova del nuovo commit o del rilascio firmato. Restano le verifiche di audit e la pubblicazione Android secondo il workflow esistente.
+
+## Undicesima tranche – Roadmap unificata
+- Web: Itinerario e Mappa confluiscono in Roadmap; Guide e GPS rinominata Guide. Tappe ordinate, prossima destinazione, stato raggiunta, mappa espandibile con cartografia Geoapify su conferma, documenti contestuali e gestione dei luoghi nello stesso spazio.
+- Riferimenti stabili booking_id/location_id per le nuove tappe collegate: coordinate lette dal luogo originale anche dopo modifica, collegamenti non più disponibili segnalati; le vecchie tappe indipendenti sono conservate. Nessuna migrazione o modifica dei viaggi reali.
+- Android: accesso Roadmap, prossima destinazione, elenco tappe, navigazione tramite Maps, documenti espandibili e aggiornamento dello stato con revisione autenticata. Lettura dalla copia offline; scritture online. Organizzazione tappe e mappa integrata per ora Web.
+- Test API aggiunto per avanzamento condiviso, revisione e risoluzione dei luoghi. Verificare CI del nuovo commit, test visivo Roadmap e rilascio firmato prima di pubblicare.
