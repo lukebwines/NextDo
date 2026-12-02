@@ -1148,11 +1148,12 @@ const NextDoPersonal=(()=>{
    const occupied=[];
    for(const item of active){
     const p=item.p,[actualX,actualY]=project(p);
-    let x=actualX,y=actualY;
-    if(occupied.some(o=>Math.hypot(o.x-actualX,o.y-actualY)<28)){
-     const angle=(item.i+1)*2.399963229728653;x+=Math.cos(angle)*18;y+=Math.sin(angle)*18;
-     make('line',{x1:actualX,y1:actualY,x2:x,y2:y,stroke:'#24445b','stroke-width':2,'stroke-dasharray':'3 3'});
+    let x=actualX,y=actualY,attempt=0;
+    while(occupied.some(o=>Math.hypot(o.x-x,o.y-y)<38)&&attempt<12){
+     const angle=(item.i+attempt+1)*2.399963229728653,radius=42+attempt*12;
+     x=actualX+Math.cos(angle)*radius;y=actualY+Math.sin(angle)*radius;attempt++;
     }
+    if(x!==actualX||y!==actualY)make('line',{x1:actualX,y1:actualY,x2:x,y2:y,stroke:'#24445b','stroke-width':2,'stroke-dasharray':'3 3'});
     occupied.push({x,y});
     const marker=make('g',{class:'roadmap-marker'+(p.reached?' reached':''),role:'button',tabindex:0,'aria-label':(item.i+1)+'. '+(p.label||'Tappa')});
     marker.style.cursor='pointer';
