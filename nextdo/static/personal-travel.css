@@ -165,3 +165,7 @@
 .roadmap-directory>section{margin-top:12px}
 .roadmap-documents>summary{cursor:pointer;font-size:13px;font-weight:600;margin-top:8px}
 @media(max-width:640px){.roadmap-stops{grid-template-columns:minmax(0,1fr)}.roadmap-next .toolbar .btn{min-height:44px}.roadmap-strip .btn{max-width:12rem}}
+
+.roadmap-map>summary{cursor:pointer;font-weight:700;margin-bottom:8px}
+.roadmap-map svg{display:block;width:100%;max-width:640px;max-height:460px;margin:12px auto;background:#162c3f;border:1px solid var(--travel-border);border-radius:12px}
+.roadmap-next .toolbar .btn:last-child{font-weight:700}
