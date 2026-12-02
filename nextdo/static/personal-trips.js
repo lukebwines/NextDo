@@ -996,7 +996,7 @@ const NextDoPersonal=(()=>{
         if(point){point.booking_id=booking.id;point.location_id=location.id}
        }
        if(entry.addPoint&&!routePoints.some(x=>x.booking_id===booking.id&&x.location_id===location.id)){
-        routePoints.push({id:'loc-'+uid(),booking_id:booking.id,location_id:location.id,reached:false});
+        routePoints.push({...clone(location),id:'loc-'+uid(),booking_id:booking.id,location_id:location.id,reached:false});
        }
       }else{
        const point=routePoints.find(x=>x.id===entry.pointId);
@@ -1162,7 +1162,6 @@ const NextDoPersonal=(()=>{
     marker.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();selectStop(p.id)}});
     markerNodes.set(p.id,marker);
    }
-   svg.addEventListener('pointerdown',e=>{if(e.target.closest('.roadmap-marker'))return;svg.setPointerCapture(e.pointerId)});
    mapContainer.append(svg);
    mapStatus.textContent='Cartografia in caricamento…';
   }
@@ -1180,7 +1179,7 @@ const NextDoPersonal=(()=>{
   for(const [i,b] of trip.manifest.bookings.entries())details.append(card(b.title,paragraph(b.place||'Luogo originale non definito'),...(b.locations||[]).map(locationLine),toolbar(!(b.locations||[]).length?navLink(b):null,btn('Gestisci luoghi',()=>geoEditor(b,i),'small'))));
   return details;
  }
- const locationLine=p=>el('div',{class:'travel-mini'},[el('div',{},[node('strong','',p.role?p.role+' · '+p.label:p.label),paragraph([p.code,p.address,p.time,located(p)?p.lat+', '+p.lon:'Coordinate da verificare'].filter(Boolean).join(' · '))]),locationNav(p)]);
+ const locationLine=p=>el('div',{class:'travel-mini'},[el('div',{},[node('strong','',p.role?p.role+' · '+p.label:p.label),paragraph([p.code,p.geocoded_address||p.address,p.time,located(p)?p.lat+', '+p.lon:'Coordinate da verificare'].filter(Boolean).join(' · '))]),locationNav(p)]);
  function placeEditor(initial,roles,onSave){
   const {box,back}=modal('Luogo e coordinate');back.setAttribute('data-personal-modal','');
   const loc={...initial,id:initial.id||'loc-'+uid()};
