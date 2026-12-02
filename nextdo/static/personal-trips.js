@@ -710,8 +710,8 @@ const NextDoPersonal=(()=>{
  }
  function dayEdit(d){editor('Giornata',fieldlist(d,[['place','Luogo'],['headline','Titolo'],['description','Descrizione','textarea']]),v=>save(t=>Object.assign(t.manifest.days.find(x=>x.date===d.date),v)))}
  function eventEdit(d,e,index){
-  const refs=trip.manifest.bookings.map(b=>b.id+' = '+b.title).join('\n');const gs=trip.manifest.guides.map(g=>g.id+' = '+g.title).join('\n');
-  editor('Evento',[...fieldlist(e,[['time','Orario'],['type','Tipo'],['title','Titolo'],['details','Dettagli','textarea'],['bid','ID prenotazione (facoltativo)'],['gid','ID guida (facoltativo)']]),['reference','Riferimenti disponibili (copia solo ID)',refs+'\n'+gs,'textarea']],v=>save(t=>{delete v.reference;const arr=t.manifest.days.find(x=>x.date===d.date).events;const n={...e,...v};if(index<0)arr.push(n);else arr[index]=n}))
+  const bookings=[['','Nessuna'],...trip.manifest.bookings.map(b=>[b.id,b.title])],guides=[['','Nessuna'],...trip.manifest.guides.map(g=>[g.id,g.title])];
+  editor('Evento',fieldlist(e,[['time','Orario'],['type','Tipo'],['title','Titolo'],['details','Dettagli','textarea'],['bid','Prenotazione collegata',bookings],['gid','Guida collegata',guides]]),v=>save(t=>{const arr=t.manifest.days.find(x=>x.date===d.date).events;const n={...e,...v};if(index<0)arr.push(n);else arr[index]=n}))
  }
  const dayFmt=d=>new Date(d+'T12:00:00').toLocaleDateString('it-IT',{weekday:'short',day:'numeric',month:'short'});
  const mapQuery=p=>located(p)?p.lat+','+p.lon:p?.address||p?.place||'';
@@ -781,13 +781,14 @@ const NextDoPersonal=(()=>{
  function bookingDayEntries(m,day){
   const out=[];
   for(const b of m.bookings||[]){
-   const kind=bookingKind(b);if(['insurance','esim','flight','train'].includes(kind))continue;
+   const kind=bookingKind(b);if(['insurance','esim'].includes(kind))continue;
    if(/annullat|cancellat|cancelled/i.test(String(b.status||'')))continue;
    const fields=[...(b.lines||[]),...(b.fields||[])];
    const pairs=kind==='hotel'?[['Check-in',/^check[\s-]*in$/i],['Check-out',/^check[\s-]*out$/i]]:kind==='car'?[['Ritiro',/^ritiro$/i],['Riconsegna',/^riconsegna$/i]]:kind==='parking'?[['Ingresso',/^ingresso$/i],['Uscita',/^uscita$/i]]:[];
    const dates=bookingDates(b.date);
    const actions=[];
-   if(pairs.length){
+   if(kind==='flight'&&(b.flight_segments||[]).length){for(const f of b.flight_segments)if(f.date===day.date)actions.push('Partenza '+f.number+' · '+f.from+' → '+f.to)}
+   else if(pairs.length){
     for(const [i,[label,pattern]] of pairs.entries()){
      const sources=fields.filter(([k])=>pattern.test(String(k).trim())).map(([,v])=>v),explicit=[...new Set(sources.flatMap(bookingDates))];
      const date=explicit.length===1?explicit[0]:explicit.length===0&&dates.length===2?dates[i]:null;
@@ -805,7 +806,13 @@ const NextDoPersonal=(()=>{
   if(!pending.length)return null;
   const section=card('Prenotazioni della giornata',paragraph('Ricavate automaticamente dalle date delle prenotazioni. Gli eventi già collegati non sono duplicati.'));
   for(const {booking:b,actions} of pending){
-   section.append(card(b.title,paragraph(actions.join(' / ')+' · '+(b.date||'')),...(b.locations||[]).map(locationLine),toolbar(!(b.locations||[]).length?navLink(b):null,btn('Apri prenotazione',()=>{focusBooking=b.id;switchTab('prenotazioni')},'small')),el('details',{class:'roadmap-documents'},[el('summary',{text:'Documenti e dettagli'}),toolbar(...bookingDocs(b).map(a=>doc(a.file,a.label)))])));
+   const unlinked=(d.events||[]).map((e,i)=>({e,i})).filter(({e})=>!e.bid);
+   const item=card(b.title,paragraph(actions.join(' / ')+' · '+(b.date||'')),...(b.locations||[]).map(locationLine),toolbar(!(b.locations||[]).length?navLink(b):null,btn('Apri prenotazione',()=>{focusBooking=b.id;switchTab('prenotazioni')},'small')),el('details',{class:'roadmap-documents'},[el('summary',{text:'Documenti e dettagli'}),toolbar(...bookingDocs(b).map(a=>doc(a.file,a.label)))]));
+   if(unlinked.length){
+    const selectEvent=select('event-index',[['','Seleziona un evento esistente'],...unlinked.map(({e,i})=>[String(i),[e.time,e.title].filter(Boolean).join(' · ')])],'');
+    item.append(toolbar(selectEvent,btn('Collega evento',async()=>{if(busy||selectEvent.value==='')return;const index=Number(selectEvent.value);if(!confirm('Collegare la prenotazione all’evento selezionato? Il testo originale dell’evento resta conservato.'))return;busy=true;try{await save(t=>{const event=t.manifest.days.find(x=>x.date===d.date).events[index];if(event.bid)throw Error('Evento già collegato');event.bid=b.id})}catch(e){report(e)}finally{busy=false}},'small')));
+   }
+   section.append(item);
   }
   return section;
  }
@@ -1168,7 +1175,7 @@ const NextDoPersonal=(()=>{
     const b=m.bookings.find(x=>x.id===e.bid),g=m.guides.find(x=>x.id===e.gid);
     const docs=toolbar(...(b?bookingDocs(b).map(a=>doc(a.file,a.label)):[]),b&&safeLink(b.source,'Fonte'),b&&safeLink(b.extraLink,b.extraLabel||'Link'),g&&doc(g.doc,'PDF guida'),g&&btn('Guide',()=>{tab='guide';render(main)},'small'));
     const fold=docs.childElementCount?el('details',{class:'roadmap-documents'},[el('summary',{text:'Documenti e guide'}),docs]):null;
-    timeline.append(card([e.time,e.title].filter(Boolean).join(' · '),paragraph([e.type,e.warning?'ATTENZIONE':'',e.details].filter(Boolean).join(' · ')),...(b?.locations||[]).map(locationLine),toolbar(b&&!(b.locations||[]).length?navLink(b):null,btn('Modifica',()=>eventEdit(d,e,i),'small')),fold))
+    timeline.append(card([e.time,b?.title||e.title].filter(Boolean).join(' · '),b?paragraph('Prenotazione collegata · '+(b.date||'')+' · '+(b.status||'')):null,paragraph([b&&e.title!==b.title?e.title:'',e.type,e.warning?'ATTENZIONE':'',e.details].filter(Boolean).join(' · ')),...(b?.locations||[]).map(locationLine),toolbar(b&&!(b.locations||[]).length?navLink(b):null,btn('Modifica',()=>eventEdit(d,e,i),'small')),fold))
    }
    const checks=card('Checklist');for(const [i,c] of d.checks.entries()){
     const cb=el('input',{type:'checkbox',checked:(st.checks[d.date]||[]).includes(i)});cb.addEventListener('change',()=>save(t=>{const a=new Set(t.state.checks[d.date]||[]);cb.checked?a.add(i):a.delete(i);t.state.checks[d.date]=[...a]}).catch(report));checks.append(el('label',{class:'rowtask'},[cb,c]))
