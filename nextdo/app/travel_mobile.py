@@ -316,7 +316,7 @@ def register(app,*,db,mutex,conn,allowed,ph,load,read_archive,save,new_manifest,
  @app.post("/api/mobile/v1/trips/{tid}/roadmap-edit")
  def roadmap_edit(tid:str,req:Request,b:dict):
   rev=b.get("revision");action=b.get("action")
-  if type(rev)!=int or action not in ("add","move","remove","add_manual","edit_manual","mode"):fail(400,"Modifica Roadmap non valida")
+  if type(rev)!=int or action not in ("add","move","remove","add_manual","edit_manual","mode","edit_location","add_location"):fail(400,"Modifica Roadmap non valida")
   with db() as c:
    owner=auth(req)["owner"];r=load(c,owner,tid)
    if r["revision"]!=rev:fail(409,"Il viaggio è stato modificato: ricaricare")
@@ -327,6 +327,22 @@ def register(app,*,db,mutex,conn,allowed,ph,load,read_archive,save,new_manifest,
    if action=="mode":
     if b.get("mode") not in ("drive","walk","bicycle"):fail(400,"Modalità non valida")
     day["route_mode"]=b["mode"]
+   elif action in ("edit_location","add_location"):
+    booking=next((x for x in m.get("bookings",[]) if x.get("id")==b.get("booking_id")),None)
+    if booking is None:fail(404,"Prenotazione non trovata")
+    fields=b.get("fields")
+    if not isinstance(fields,dict) or set(fields)-{"label","address","role","code","time","notes"} or not isinstance(fields.get("label"),str) or not fields["label"].strip() or any(not isinstance(v,str) or len(v)>500 for v in fields.values()):fail(400,"Campi luogo non validi")
+    if type(b.get("reset_geo",False))!=bool:fail(400,"Opzione coordinate non valida")
+    locations=booking.setdefault("locations",[])
+    if action=="add_location":
+     if len(locations)>=30:fail(400,"Massimo 30 luoghi per prenotazione")
+     locations.append({"id":"loc-"+secrets.token_hex(8),**{k:v.strip() for k,v in fields.items()}})
+    else:
+     loc=next((x for x in locations if x.get("id")==b.get("location_id")),None)
+     if loc is None:fail(404,"Luogo non trovato")
+     if b.get("reset_geo") or ("address" in fields and loc.get("address","")!=fields["address"].strip()):
+      for k in ("lat","lon","map","source","geocoded_address"):loc.pop(k,None)
+     loc.update({k:v.strip() for k,v in fields.items()})
    elif action in ("add_manual","edit_manual"):
     label=b.get("label");address=b.get("address","")
     if not isinstance(label,str) or not label.strip() or len(label)>500 or not isinstance(address,str) or len(address)>500:fail(400,"Nome o indirizzo non valido")
