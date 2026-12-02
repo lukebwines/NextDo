@@ -335,3 +335,37 @@ def test_roadmap_progress_shared(tmp_path):
  assert len(result["days"][0]["route_points"])==1
  assert len(result["bookings"][0]["locations"])==2
  c.close()
+
+
+def test_reconcile_booking_preserves_legacy_data(tmp_path):
+ c,h=init(tmp_path);p="/api/personal";mobile="/api/mobile/v1"
+ assert c.post(p+"/unlock",headers=h,json={"pin":"123456","confirm":"123456"}).status_code==200
+ raw,m=sample()
+ assert c.post(p+"/trips/import",headers=h,files={"file":("test.zip",raw,"application/zip")}).status_code==200
+ url=p+"/trips/"+m["trip"]["id"]
+ data=c.get(url).json()
+ data["manifest"]["days"][0]["events"].append({"title":"Legacy hotel placeholder","details":"Original note"})
+ data["manifest"]["expenses"]=[{"title":"Existing payment","amount":"25.50","currency":"EUR","status":"Pagata"}]
+ assert c.put(url,headers=h,json=data).status_code==200
+ code=c.post(p+"/mobile/pair",headers=h).json()["code"]
+ device=c.post(mobile+"/pair",json={"code":code}).json()
+ dev={"Authorization":"Bearer "+device["device_token"]}
+ s={"Authorization":"Bearer "+c.post(mobile+"/unlock",headers=dev,json={"pin":"123456"}).json()["session_token"]}
+ endpoint=mobile+"/trips/"+m["trip"]["id"]+"/reconcile-booking"
+ args={"revision":1,"kind":"event","index":1,"date":"2027-01-01","booking_id":"hotel-test"}
+ assert c.post(endpoint,headers=dev,json=args).status_code==401
+ assert c.post(endpoint,headers=s,json={**args,"booking_id":"missing"}).status_code==404
+ assert c.post(endpoint,headers=s,json={**args,"index":0}).status_code==409
+ result=c.post(endpoint,headers=s,json=args)
+ assert result.status_code==200,result.text
+ event=result.json()["manifest"]["days"][0]["events"][1]
+ assert event=={"title":"Legacy hotel placeholder","details":"Original note","bid":"hotel-test"}
+ assert c.post(endpoint,headers=s,json=args).status_code==409
+ expense={"revision":2,"kind":"expense","index":0,"booking_id":"hotel-test"}
+ result=c.post(endpoint,headers=s,json=expense)
+ assert result.status_code==200,result.text
+ assert result.json()["manifest"]["expenses"]==[{"title":"Existing payment","amount":"25.50","currency":"EUR","status":"Pagata","booking_id":"hotel-test"}]
+ assert c.post(endpoint,headers=s,json={**expense,"revision":3}).status_code==409
+ assert c.get(url).json()["manifest"]==result.json()["manifest"]
+ assert c.get(url+"/documents/test.pdf").content==b"%PDF-synthetic"
+ c.close()
