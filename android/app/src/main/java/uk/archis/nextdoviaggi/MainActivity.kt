@@ -1870,6 +1870,17 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+    private fun explicitClock(value:String):Int?{
+        val matches=Regex("""(?:^|[\sT])([01]?\d|2[0-3]):([0-5]\d)(?=$|[\s:–—-])""").findAll(value.trim()).toList()
+        if(matches.size!=1)return null
+        return matches[0].groupValues[1].toInt()*60+matches[0].groupValues[2].toInt()
+    }
+    private fun orderedEvents(events:List<JSONObject>):List<IndexedValue<JSONObject>>{
+        val rows=events.withIndex().toList()
+        val timed=rows.filter{explicitClock(it.value.str("time"))!=null}.sortedWith(compareBy<IndexedValue<JSONObject>>{explicitClock(it.value.str("time"))?:0}.thenBy{it.index})
+        var i=0
+        return rows.map{if(explicitClock(it.value.str("time"))==null)it else timed[i++]}
+    }
     @Composable private fun DayScreen(t: TripPackage) {
         Text("Roadmap",fontSize=26.sp,fontWeight=FontWeight.ExtraBold)
         Row(Modifier.fillMaxWidth().heightIn(min=48.dp),verticalAlignment=Alignment.CenterVertically) {
@@ -1891,7 +1902,7 @@ class MainActivity : ComponentActivity() {
         SuggestedDestinations(t,d)
         BookingSchedule(t,d)
         Text("Programma della giornata",fontSize=20.sp,fontWeight=FontWeight.Bold)
-        for((eventIndex,e) in d.arr("events").withIndex()) {
+        for((eventIndex,e) in orderedEvents(d.arr("events"))) {
             val booking=t.bookings.firstOrNull{it.str("id")==e.str("bid")}
             val guide=t.guides.firstOrNull{it.str("id")==e.str("gid")}
             Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(10.dp)) {
