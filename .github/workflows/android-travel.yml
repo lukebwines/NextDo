@@ -55,7 +55,23 @@ jobs:
           emulator-boot-timeout: 900
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
           disable-animations: true
-          script: bash -e -c 'mkdir -p visual; adb shell wm density 320; for width in 360 390; do adb shell wm size "$((width * 2))x1688"; gradle -p android :app:connectedDebugAndroidTest --no-daemon -Pandroid.testInstrumentationRunnerArguments.class=uk.archis.nextdoviaggi.RoadmapVisualTest; adb pull /sdcard/Android/data/uk.archis.nextdoviaggi/files/roadmap-visual.png "visual/roadmap-${width}dp.png"; done'
+          script: |
+            bash -euo pipefail -c '
+              mkdir -p visual
+              gradle -p android :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon
+              adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+              adb install -r android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+              adb shell wm density 320
+              for width in 360 390; do
+                adb shell wm size "$((width * 2))x1688"
+                adb shell am force-stop uk.archis.nextdoviaggi
+                adb shell run-as uk.archis.nextdoviaggi rm -f files/roadmap-visual.png
+                adb shell am instrument -w -r -e class uk.archis.nextdoviaggi.RoadmapVisualTest uk.archis.nextdoviaggi.test/androidx.test.runner.AndroidJUnitRunner | tee "visual/test-${width}dp.log"
+                grep -F "OK (1 test)" "visual/test-${width}dp.log"
+                adb exec-out run-as uk.archis.nextdoviaggi cat files/roadmap-visual.png > "visual/roadmap-${width}dp.png"
+                test -s "visual/roadmap-${width}dp.png"
+              done
+            '
       - uses: actions/upload-artifact@v4
         if: always()
         with:
