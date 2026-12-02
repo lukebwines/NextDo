@@ -11,7 +11,7 @@ def test_candidate_web_and_android_versions_are_coordinated():
     version = re.search(r'versionName\s*=\s*"([^"]+)"', gradle).group(1)
     code = re.search(r'versionCode\s*=\s*(\d+)', gradle).group(1)
 
-    assert config["version"] == "0.2.28"
+    assert config["version"] == "0.2.29"
     assert version == "0.2.20"
     assert code == "35"
 

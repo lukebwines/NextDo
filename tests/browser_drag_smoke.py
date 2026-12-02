@@ -4,6 +4,7 @@ Runs only with Playwright installed. Uses a temporary database and synthetic
 users; does not touch the Home Assistant installation or real user records.
 """
 import io
+import json
 import os
 import socket
 import subprocess
@@ -79,7 +80,9 @@ def main():
    'title':'Synthetic weather compact','start':trip_start.isoformat(),'end':trip_end.isoformat()}))
   trip_url='/api/personal/trips/'+weather_trip['id']
   schedule_data=check(client.get(trip_url))
-  schedule_data['manifest']['bookings'].append({'id':'synthetic-hotel','title':'Synthetic hotel roadmap','kind':'hotel','date':trip_start.isoformat()+' - '+(trip_start+timedelta(days=1)).isoformat(),'price':'EUR 120,50','place':'Synthetic address','lines':[],'fields':[],'locations':[{'id':'synthetic-location','label':'Synthetic hotel GPS','address':'Synthetic address','lat':45.0,'lon':10.0}]})
+  schedule_data['manifest']['bookings'].append({'id':'synthetic-hotel','title':'Synthetic hotel roadmap','kind':'hotel','date':trip_start.isoformat()+' - '+(trip_start+timedelta(days=1)).isoformat(),'price':'EUR 120,50','place':'Synthetic address','lines':[],'fields':[],'locations':[{'id':'synthetic-location','label':'Synthetic hotel GPS','address':'Synthetic hotel, Los Angeles, CA, USA','lat':34.0,'lon':-118.1}]})
+  schedule_data['manifest']['bookings'].append({'id':'synthetic-parking','title':'Synthetic parking roadmap','kind':'parking','date':trip_start.isoformat(),'place':"Via Triestina 216, Ca' Noghera, Venezia, Italy",'lines':[['Ingresso',trip_start.isoformat()]],'fields':[],'locations':[]})
+  schedule_data['manifest']['bookings'].append({'id':'synthetic-car','title':'Synthetic rental car','kind':'car','date':trip_start.isoformat(),'place':'Synthetic rental car, Los Angeles, CA, USA','lines':[['Ritiro',trip_start.isoformat()]],'fields':[],'locations':[]})
   check(client.put(trip_url,headers=headers,json=schedule_data))
   place={'label':'Synthetic city, Test region','latitude':12.34,'longitude':34.56}
   check(client.post('/api/personal/trips/'+weather_trip['id']+'/weather-preference',headers=headers,json=place))
@@ -423,38 +426,75 @@ def main():
      booking_dialog.get_by_role('button',name='Annulla',exact=True).click()
      booking_dialog.wait_for(state='detached')
      weather_page.get_by_role('button',name='Roadmap',exact=True).click()
-     weather_page.get_by_role('heading',name='Destinazioni dalle prenotazioni',exact=True).wait_for()
+     weather_page.get_by_role('heading',name='Mappa della giornata',exact=True).wait_for()
      weather_page.get_by_role('heading',name='Prenotazioni della giornata',exact=True).wait_for()
      weather_page.get_by_role('heading',name='Synthetic hotel roadmap',exact=True).wait_for()
      assert 'Check-in' in weather_page.locator('.travel-card',has=weather_page.get_by_role('heading',name='Synthetic hotel roadmap',exact=True)).last.inner_text()
-     weather_page.get_by_role('button',name='Aggiungi alla sequenza',exact=True).click()
-     weather_page.locator('.roadmap-stops').get_by_role('heading',name='1. Synthetic hotel GPS',exact=True).wait_for()
-     weather_page.locator('.roadmap-map > summary').click()
-     assert weather_page.locator('.roadmap-map svg').is_visible()
-     assert weather_page.locator('.roadmap-map svg text').first.text_content()=='1'
-     # The map stays local until the user explicitly accepts the tile request.
-     tile_requests=[]
+     tile_requests=[];geocode_requests=[]
      tile_image=io.BytesIO()
      Image.new('RGB',(768,768),(220,230,238)).save(tile_image,format='PNG')
      tile_png=tile_image.getvalue()
      def fake_map_tile(route):
       tile_requests.append(route.request.url)
       route.fulfill(status=200,content_type='image/png',body=tile_png)
+     def fake_geocode(route):
+      query=route.request.post_data_json['query']
+      geocode_requests.append(query)
+      if 'Triestina' in query:
+       results=[{'address':"Via Triestina 216, Ca' Noghera, Venezia, Italy",'lat':45.5,'lon':12.35,'map':'https://www.google.com/maps/search/?api=1&query=45.5%2C12.35','source':'Geoapify / OpenStreetMap'}]
+      else:
+       results=[
+        {'address':'5251 West 98th Street, Los Angeles, CA 90045, USA','lat':33.95,'lon':-118.38,'map':'https://www.google.com/maps/search/?api=1&query=33.95%2C-118.38','source':'Geoapify / OpenStreetMap'},
+        {'address':'Alternate rental location, Los Angeles, CA, USA','lat':34.1,'lon':-118.2,'map':'https://www.google.com/maps/search/?api=1&query=34.1%2C-118.2','source':'Geoapify / OpenStreetMap'}
+       ]
+      route.fulfill(status=200,content_type='application/json',body=json.dumps(results))
+     weather_page.route('**/api/personal/geocode',fake_geocode)
      weather_page.route('**/api/personal/trips/*/timeline/map/*/*/*',fake_map_tile)
-     map_load=weather_page.locator('.roadmap-map').get_by_role('button',name='Carica cartografia Geoapify',exact=True)
-     weather_page.once('dialog',lambda dialog:dialog.dismiss())
-     map_load.click()
-     assert tile_requests==[]
-     weather_page.once('dialog',lambda dialog:dialog.accept())
-     map_load.click()
+     weather_page.get_by_role('button',name='Prepara mappa della giornata',exact=True).click()
+     ambiguous=weather_page.get_by_role('dialog',name='Conferma località ambigue')
+     ambiguous.wait_for()
+     assert len(geocode_requests)==2,'Only the two unlocated destinations should be geocoded'
+     assert ambiguous.locator('select').count()==1,'Only the ambiguous result should require confirmation'
+     ambiguous.locator('select').select_option('0')
+     ambiguous.get_by_role('button',name='Conferma e salva mappa',exact=True).click()
+     ambiguous.wait_for(state='detached')
      weather_page.get_by_text('Geoapify · © OpenMapTiles · © OpenStreetMap contributors',exact=True).wait_for()
-     assert len(tile_requests)==1
-     weather_page.unroute('**/api/personal/trips/*/timeline/map/*/*/*',fake_map_tile)
+     assert weather_page.locator('.roadmap-map .roadmap-marker').count()==3
+     assert len(tile_requests)>=1,'Map tiles must load automatically after preparation'
+     weather_page.get_by_role('button',name='Venezia',exact=True).click()
+     assert weather_page.locator('.roadmap-map .roadmap-marker').count()==1
+     weather_page.get_by_role('button',name='Los Angeles',exact=True).click()
+     assert weather_page.locator('.roadmap-map .roadmap-marker').count()==2
+     weather_page.locator('.roadmap-area-tabs').get_by_role('button',name='Panoramica',exact=True).click()
+     assert weather_page.locator('.roadmap-map .roadmap-marker').count()==3
+     weather_page.locator('.roadmap-map .roadmap-marker').first.click()
+     selected=weather_page.locator('.roadmap-selected-detail')
+     selected.get_by_role('button',name='Segna raggiunta',exact=True).click()
+     weather_page.locator('.roadmap-selected-detail').get_by_text('Raggiunta',exact=True).wait_for()
+     def browser_trip():
+      return weather_page.evaluate("url=>api(url)",trip_url.replace('/api',''))
+     persisted=browser_trip()
+     assert persisted['manifest']['days'][0]['route_points'][0]['reached'] is True
+     assert persisted['manifest']['bookings'][0]['price']=='EUR 120,50'
+     assert persisted['manifest']['bookings'][0]['place']=='Synthetic address'
+     parking=next(x for x in persisted['manifest']['bookings'] if x['id']=='synthetic-parking')
+     assert parking['place']=="Via Triestina 216, Ca' Noghera, Venezia, Italy"
+     assert parking['date']==trip_start.isoformat()
+     weather_page.locator('.roadmap-selected-detail').get_by_role('button',name='Segna da raggiungere',exact=True).click()
+     weather_page.locator('.roadmap-selected-detail').get_by_text('Da raggiungere',exact=True).wait_for()
+     persisted=browser_trip()
+     assert persisted['manifest']['days'][0]['route_points'][0]['reached'] is False
+     weather_page.locator('.roadmap-tools > summary').click()
+     route_tools=weather_page.locator('.roadmap-tools')
+     assert route_tools.get_by_role('button',name='Calcola distanza e tempi',exact=True).is_disabled()
+     assert 'aree geografiche distanti' in route_tools.inner_text()
      for width in (390,360):
       weather_page.set_viewport_size({'width':width,'height':844})
       assert weather_page.locator('.roadmap-next').is_visible()
       assert weather_page.locator('.roadmap-map svg').is_visible()
       assert weather_page.evaluate('document.documentElement.scrollWidth <= window.innerWidth+1')
+     weather_page.unroute('**/api/personal/geocode',fake_geocode)
+     weather_page.unroute('**/api/personal/trips/*/timeline/map/*/*/*',fake_map_tile)
      weather_page.set_viewport_size({'width':1365,'height':930})
      weather_page.get_by_role('button',name='Budget',exact=True).click()
      weather_page.get_by_role('heading',name='Importi delle prenotazioni da riconciliare',exact=True).wait_for()
