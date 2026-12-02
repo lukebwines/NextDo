@@ -1723,6 +1723,15 @@ class MainActivity : ComponentActivity() {
             TripPackage(r.getJSONObject("manifest"),r.getJSONObject("state"),emptyMap(),r.getInt("revision"),templates=bookingCatalog(r.optJSONArray("templates")))
         }){updated->current=updated}
     }
+    private fun bookingPrice(value:String):JSONObject?{
+        val pattern=Regex("""(?:(US\x24|USD|EUR|€|GBP|CHF|CAD|AUD)\s*(\d{1,8}(?:[.,]\d{1,2})?)|(\d{1,8}(?:[.,]\d{1,2})?)\s*(US\x24|USD|EUR|€|GBP|CHF|CAD|AUD))(?:\s*(?:[-–·]\s*)?(?:pagat[oaie]|da pagare|da sostenere))?""",RegexOption.IGNORE_CASE)
+        val match=pattern.matchEntire(value.trim())?:return null
+        val raw=(match.groupValues[1].ifBlank{match.groupValues[4]}).uppercase()
+        val currency=when(raw){"US"+36.toChar()->"USD";"€"->"EUR";else->raw}
+        val amount=match.groupValues[2].ifBlank{match.groupValues[3]}.replace(',','.')
+        if((amount.toDoubleOrNull()?:return null)>10000000)return null
+        return JSONObject().put("amount",amount).put("currency",currency).put("status","Da verificare")
+    }
     private fun bookingDates(value:String):List<String>{
         val months=listOf("gennaio","febbraio","marzo","aprile","maggio","giugno","luglio","agosto","settembre","ottobre","novembre","dicembre")
         val dates=mutableSetOf<String>()
@@ -2255,7 +2264,14 @@ class MainActivity : ComponentActivity() {
         val linkedBookings=expenses.map{it.str("booking_id")}.toSet()
         val unlinkedBookings=t.bookings.filter{it.str("price").isNotBlank()&&it.str("id") !in linkedBookings&&!Regex("annullat|cancellat|cancelled",RegexOption.IGNORE_CASE).containsMatchIn(it.str("status"))}
         if(unlinkedBookings.isNotEmpty())TravelCard("Importi delle prenotazioni da riconciliare","Importi originali non sommati ai totali per evitare duplicazioni o cambi presunti."){
-            for(booking in unlinkedBookings)Text(booking.str("title")+" · "+booking.str("price"))
+            for(booking in unlinkedBookings){
+                Text(booking.str("title")+" · "+booking.str("price"))
+                if(canEdit())Action("Registra importo",!busy){
+                    val proposal=(bookingPrice(booking.str("price"))?:JSONObject().put("amount","").put("currency","").put("status","Da verificare"))
+                    proposal.put("title",booking.str("title")).put("category",booking.str("type")).put("booking_id",booking.str("id")).put("doc",booking.str("doc"))
+                    edit("expense",proposal)
+                }
+            }
         }
         if(queueProblem.isNotBlank())Text(queueProblem,color=Sand)
         if(pendingExpenses.isNotEmpty())TravelCard("Spese da sincronizzare",pendingExpenses.size.toString()+" voci locali · non ancora incluse nei totali del server"){
