@@ -311,4 +311,27 @@ def test_roadmap_progress_shared(tmp_path):
  assert resolve_route_point(saved,point)["lat"]==46.0
  saved["bookings"][0]["locations"]=[]
  assert resolve_route_point(saved,point) is None
+ # Exercise the mobile editor using current persisted data, not the mutated local snapshot.
+ edit_url=mobile+"/trips/"+m["trip"]["id"]+"/roadmap-edit"
+ data=c.get(url).json()
+ data["manifest"]["bookings"][0]["locations"].append({"id":"second-location","label":"Second synthetic destination","lat":47.0,"lon":11.0})
+ assert c.put(url,headers=h,json=data).status_code==200
+ args={"revision":4,"date":day["date"],"action":"add","booking_id":"hotel-test","location_id":"second-location"}
+ assert c.post(edit_url,headers=dev,json=args).status_code==401
+ added=c.post(edit_url,headers=s,json=args)
+ assert added.status_code==200,added.text
+ points=added.json()["manifest"]["days"][0]["route_points"]
+ assert len(points)==2 and points[1]["location_id"]=="second-location"
+ assert c.post(edit_url,headers=s,json=args).status_code==409
+ assert c.post(edit_url,headers=s,json={**args,"revision":5}).status_code==409
+ move={"revision":5,"date":day["date"],"action":"move","id":points[1]["id"],"delta":-1}
+ moved=c.post(edit_url,headers=s,json=move)
+ assert moved.status_code==200,moved.text
+ assert moved.json()["manifest"]["days"][0]["route_points"][0]["id"]==points[1]["id"]
+ assert c.post(edit_url,headers=s,json={**move,"revision":6}).status_code==400
+ removed=c.post(edit_url,headers=s,json={"revision":6,"date":day["date"],"action":"remove","id":points[1]["id"]})
+ assert removed.status_code==200,removed.text
+ result=c.get(url).json()["manifest"]
+ assert len(result["days"][0]["route_points"])==1
+ assert len(result["bookings"][0]["locations"])==2
  c.close()
