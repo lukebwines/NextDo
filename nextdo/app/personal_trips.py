@@ -438,7 +438,7 @@ def register_routes(app,*,user,csrf,conn,data_path,ph,record,tz):
   for row in c.execute("SELECT id,definition FROM booking_templates WHERE owner=? ORDER BY id",(owner,)):
    catalog[row["id"]]=json.loads(row["definition"])
   return list(catalog.values())
- travel_mobile.register(app,db=db,mutex=mutex,conn=conn,allowed=allowed,ph=ph,load=load,read_archive=read_archive,save=save,new_manifest=new_manifest,limit=LIMIT,import_bundle=import_bundle,export_bundle=export_bundle,template_catalog=template_catalog,map_tile=lambda owner,z,x,y:tools.diary_tile(z,x,y,service(owner,"geoapify")),data_path=data_path)
+ travel_mobile.register(app,db=db,mutex=mutex,conn=conn,allowed=allowed,ph=ph,load=load,read_archive=read_archive,save=save,new_manifest=new_manifest,limit=LIMIT,import_bundle=import_bundle,export_bundle=export_bundle,template_catalog=template_catalog,map_tile=lambda owner,z,x,y:tools.diary_tile(z,x,y,service(owner,"geoapify")),data_path=data_path,geocode=lambda owner,query:mobile_geocode(owner,query))
  from . import connect_read
  connect_read.register(app,conn=conn,db=db,allowed=allowed,load=load,read_archive=read_archive,record=record,tz=tz)
  @app.middleware("http")
@@ -675,6 +675,10 @@ def register_routes(app,*,user,csrf,conn,data_path,ph,record,tz):
   if not r:return ""
   try:return tools.email_intake._cipher(data_path).decrypt(r["secret"].encode()).decode()
   except Exception:fail("Chiave del servizio non leggibile",500)
+ def mobile_geocode(owner,query):
+  key=service(owner,"geoapify")
+  if not key:fail("Configura la chiave Geoapify in Servizi Viaggi")
+  return tools.geocode(query,key)
  @app.get("/api/personal/services")
  def services(req:Request):
   owner=allowed(req)
