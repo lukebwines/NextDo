@@ -3,6 +3,7 @@
 Runs only with Playwright installed. Uses a temporary database and synthetic
 users; does not touch the Home Assistant installation or real user records.
 """
+import io
 import os
 import socket
 import subprocess
@@ -11,6 +12,7 @@ import tempfile
 import time
 from pathlib import Path
 from datetime import date,timedelta
+from PIL import Image
 from urllib.request import urlopen
 
 ROOT=Path(__file__).resolve().parents[1]
