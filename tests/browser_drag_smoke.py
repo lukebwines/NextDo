@@ -77,7 +77,7 @@ def main():
    'title':'Synthetic weather compact','start':trip_start.isoformat(),'end':trip_end.isoformat()}))
   trip_url='/api/personal/trips/'+weather_trip['id']
   schedule_data=check(client.get(trip_url))
-  schedule_data['manifest']['bookings'].append({'id':'synthetic-hotel','title':'Synthetic hotel roadmap','kind':'hotel','date':trip_start.isoformat()+' - '+(trip_start+timedelta(days=1)).isoformat(),'price':'EUR 120,50','place':'Synthetic address','lines':[],'fields':[]})
+  schedule_data['manifest']['bookings'].append({'id':'synthetic-hotel','title':'Synthetic hotel roadmap','kind':'hotel','date':trip_start.isoformat()+' - '+(trip_start+timedelta(days=1)).isoformat(),'price':'EUR 120,50','place':'Synthetic address','lines':[],'fields':[],'locations':[{'id':'synthetic-location','label':'Synthetic hotel GPS','address':'Synthetic address','lat':45.0,'lon':10.0}]})
   check(client.put(trip_url,headers=headers,json=schedule_data))
   place={'label':'Synthetic city, Test region','latitude':12.34,'longitude':34.56}
   check(client.post('/api/personal/trips/'+weather_trip['id']+'/weather-preference',headers=headers,json=place))
@@ -425,6 +425,17 @@ def main():
      weather_page.get_by_role('heading',name='Prenotazioni della giornata',exact=True).wait_for()
      weather_page.get_by_role('heading',name='Synthetic hotel roadmap',exact=True).wait_for()
      assert 'Check-in' in weather_page.locator('.travel-card',has=weather_page.get_by_role('heading',name='Synthetic hotel roadmap',exact=True)).last.inner_text()
+     weather_page.get_by_role('button',name='Aggiungi alla sequenza',exact=True).click()
+     weather_page.locator('.roadmap-stops').get_by_role('heading',name='1. Synthetic hotel GPS',exact=True).wait_for()
+     weather_page.locator('.roadmap-map > summary').click()
+     assert weather_page.locator('.roadmap-map svg').is_visible()
+     assert weather_page.locator('.roadmap-map svg text').first.inner_text()=='1'
+     for width in (390,360):
+      weather_page.set_viewport_size({'width':width,'height':844})
+      assert weather_page.locator('.roadmap-next').is_visible()
+      assert weather_page.locator('.roadmap-map svg').is_visible()
+      assert weather_page.evaluate('document.documentElement.scrollWidth <= window.innerWidth+1')
+     weather_page.set_viewport_size({'width':1365,'height':930})
      weather_page.get_by_role('button',name='Budget',exact=True).click()
      weather_page.get_by_role('heading',name='Importi delle prenotazioni da riconciliare',exact=True).wait_for()
      weather_page.get_by_role('button',name='Registra importo',exact=True).click()
