@@ -13,7 +13,7 @@ def raw_token(value):
  if not isinstance(value,str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}",value):fail(401,"Credenziale non valida")
  return digest(value)
 
-def register(app,*,db,mutex,conn,allowed,ph,load,read_archive,save,new_manifest,limit,import_bundle,export_bundle,template_catalog,map_tile,data_path,geocode):
+def register(app,*,db,mutex,conn,allowed,ph,load,read_archive,save,new_manifest,limit,import_bundle,export_bundle,template_catalog,map_tile,data_path,geocode,calculate_route):
  with db() as c:
   c.executescript("""CREATE TABLE IF NOT EXISTS mobile_pairings(code_hash TEXT PRIMARY KEY,owner TEXT NOT NULL,expires REAL NOT NULL);
   CREATE TABLE IF NOT EXISTS mobile_devices(id TEXT PRIMARY KEY,owner TEXT NOT NULL,label TEXT NOT NULL,token_hash TEXT NOT NULL UNIQUE,expires REAL NOT NULL,created REAL NOT NULL,revoked INTEGER DEFAULT 0);
@@ -296,10 +296,27 @@ def register(app,*,db,mutex,conn,allowed,ph,load,read_archive,save,new_manifest,
       points.append({**loc,"id":"loc-"+secrets.token_hex(8),"booking_id":booking["id"],"location_id":loc["id"],"reached":False});changed=True
    revision=save(c,owner,m,state,files,rev) if changed else rev
    return {"revision":revision,"manifest":m,"state":state,"templates":template_catalog(c,owner)}
+ @app.post("/api/mobile/v1/trips/{tid}/roadmap-route")
+ def roadmap_route(tid:str,req:Request,b:dict):
+  owner=auth(req)["owner"]
+  with db() as c:
+   r=load(c,owner,tid)
+   if type(b.get("revision"))!=int or r["revision"]!=b["revision"]:fail(409,"Il viaggio è stato modificato: ricaricare")
+   m,_,_=read_archive(r["archive"])
+  d=roadmap_day(m,b.get("date"))
+  from .personal_trips import resolve_route_point
+  points=[resolve_route_point(m,p) for p in d.get("route_points",[])]
+  if not 2<=len(points)<=15 or any(p is None or not has_coords(p) for p in points):fail(400,"Occorrono da 2 a 15 tappe con coordinate confermate")
+  for i,p in enumerate(points):
+   for q in points[i+1:]:
+    a=math.radians(q["lat"]-p["lat"]);b_lon=math.radians(q["lon"]-p["lon"])
+    h=math.sin(a/2)**2+math.cos(math.radians(p["lat"]))*math.cos(math.radians(q["lat"]))*math.sin(b_lon/2)**2
+    if 2*6371000*math.asin(math.sqrt(min(1,max(0,h))))>250000:fail(400,"Le tappe appartengono ad aree geografiche distanti")
+  return calculate_route(owner,points,d.get("route_mode","drive"))
  @app.post("/api/mobile/v1/trips/{tid}/roadmap-edit")
  def roadmap_edit(tid:str,req:Request,b:dict):
   rev=b.get("revision");action=b.get("action")
-  if type(rev)!=int or action not in ("add","move","remove"):fail(400,"Modifica Roadmap non valida")
+  if type(rev)!=int or action not in ("add","move","remove","add_manual","edit_manual","mode"):fail(400,"Modifica Roadmap non valida")
   with db() as c:
    owner=auth(req)["owner"];r=load(c,owner,tid)
    if r["revision"]!=rev:fail(409,"Il viaggio è stato modificato: ricaricare")
@@ -307,10 +324,25 @@ def register(app,*,db,mutex,conn,allowed,ph,load,read_archive,save,new_manifest,
    day=next((d for d in m.get("days",[]) if d["date"]==b.get("date")),None)
    if day is None:fail(404,"Giornata non trovata")
    points=day.setdefault("route_points",[])
-   if action=="add":
+   if action=="mode":
+    if b.get("mode") not in ("drive","walk","bicycle"):fail(400,"Modalità non valida")
+    day["route_mode"]=b["mode"]
+   elif action in ("add_manual","edit_manual"):
+    label=b.get("label");address=b.get("address","")
+    if not isinstance(label,str) or not label.strip() or len(label)>500 or not isinstance(address,str) or len(address)>500:fail(400,"Nome o indirizzo non valido")
+    if action=="add_manual":
+     if len(points)>=30:fail(400,"Massimo 30 tappe")
+     points.append({"id":"loc-"+secrets.token_hex(8),"role":"Tappa","label":label.strip(),"address":address.strip(),"reached":False})
+    else:
+     point=next((x for x in points if x.get("id")==b.get("id")),None)
+     if point is None or point.get("booking_id") or point.get("location_id"):fail(400,"Tappa libera non disponibile")
+     if point.get("address","")!=address.strip():
+      for k in ("lat","lon","map","source","geocoded_address"):point.pop(k,None)
+     point.update(label=label.strip(),address=address.strip())
+   elif action=="add":
     booking=next((x for x in m.get("bookings",[]) if x.get("id")==b.get("booking_id")),None)
     loc=next((x for x in booking.get("locations",[]) if x.get("id")==b.get("location_id")),None) if booking else None
-    if loc is None:fail(404,"Luogo non trovato")
+    if loc is None or re.search(r"annullat|cancellat|cancelled",str(booking.get("status","")),re.I):fail(404,"Luogo non trovato")
     if any(p.get("booking_id")==booking["id"] and p.get("location_id")==loc["id"] for p in points):fail(409,"Luogo già presente nella sequenza")
     if len(points)>=30:fail(400,"Massimo 30 tappe")
     points.append({**loc,"id":"loc-"+secrets.token_hex(8),"booking_id":booking["id"],"location_id":loc["id"],"reached":False})
