@@ -1214,8 +1214,15 @@ const NextDoPersonal=(()=>{
   const points=(d.route_points||[]).map(resolveRoadPoint),out=el('div'),mode=d.route_mode||'drive',names={drive:'Auto',walk:'A piedi',bicycle:'Bicicletta'};
   const labelTime=s=>Math.round(s/60)+' min',labelDist=m=>(m/1000).toLocaleString('it-IT',{maximumFractionDigits:1})+' km';
   const calculate=btn('Calcola distanza e tempi',async()=>{if(calculate.disabled)return;calculate.disabled=true;out.replaceChildren(paragraph('Calcolo percorso…'));try{const r=await api(tripURL()+'/route',{method:'POST',body:JSON.stringify({date:d.date})});if(!out.isConnected)return;out.replaceChildren(node('h2','',labelDist(r.distance_m)+' · '+labelTime(r.duration_s)),paragraph('Stima '+names[mode]+' · '+r.source+' · non comprende soste o traffico in tempo reale.'),...r.legs.map((l,i)=>paragraph(points[i].label+' → '+points[i+1].label+': '+labelDist(l.distance_m)+' · '+labelTime(l.duration_s))))}catch(e){out.replaceChildren(paragraph(e.message))}finally{calculate.disabled=false}},'primary');
-  calculate.disabled=points.length<2||points.length>15||points.some(p=>!located(p));
-  return card('Percorso terrestre',paragraph(names[mode]+' · '+points.length+' tappe · Calcolare solo per spostamenti terrestri compatibili.'),toolbar(btn('Organizza percorso',()=>routeEditor(d),'small'),calculate),paragraph(calculate.disabled?'Per il calcolo occorrono da 2 a 15 tappe con coordinate confermate.':''),out);
+  const farApart=points.some((p,i)=>located(p)&&points.some((q,j)=>{
+   if(j<=i||!located(q))return false;
+   const rad=x=>x*Math.PI/180,R=6371000,dLat=rad(q.lat-p.lat),dLon=rad(q.lon-p.lon);
+   const h=Math.sin(dLat/2)**2+Math.cos(rad(p.lat))*Math.cos(rad(q.lat))*Math.sin(dLon/2)**2;
+   return 2*R*Math.asin(Math.min(1,Math.sqrt(h)))>250000;
+  }));
+  calculate.disabled=points.length<2||points.length>15||points.some(p=>!located(p))||farApart;
+  const reason=farApart?'Le tappe appartengono ad aree geografiche distanti. Organizza percorsi terrestri separati.':calculate.disabled?'Per il calcolo occorrono da 2 a 15 tappe con coordinate confermate.':'';
+  return card('Percorso terrestre',paragraph(names[mode]+' · '+points.length+' tappe · Calcolare solo per spostamenti terrestri compatibili.'),toolbar(btn('Organizza percorso',()=>routeEditor(d),'small'),calculate),paragraph(reason),out);
  }
  function aiEditor(){
   const {box,back}=modal('Acquisisci prenotazione con AI');back.setAttribute('data-personal-modal','');
