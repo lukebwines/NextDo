@@ -37,6 +37,14 @@ def validate_shape(v,depth=0):
   for k,a in v.items():validate_shape(k,depth+1);validate_shape(a,depth+1)
  elif v is not None and not isinstance(v,(bool,int,float)):fail("Valore non valido")
 
+def resolve_route_point(manifest,point):
+ """Resolve a linked booking location; never navigate to a stale deleted location."""
+ if not point.get("booking_id") and not point.get("location_id"):return point
+ booking=next((x for x in manifest.get("bookings",[]) if x.get("id")==point.get("booking_id")),None)
+ loc=next((x for x in booking.get("locations",[]) if x.get("id")==point.get("location_id")),None) if booking else None
+ if loc is None:return None
+ return {**loc,"id":point["id"],"reached":point.get("reached",False)}
+
 def validate_manifest(m,available):
  if isinstance(m,dict):
   tools.validate_cover(m.get('cover'))
@@ -118,6 +126,10 @@ def validate_manifest(m,available):
   if dt in seen or not start<=dt<=end:fail("Giornata duplicata o fuori periodo")
   seen.add(dt)
   locations(d.get("route_points",[]))
+  for point in d.get("route_points",[]):
+   if "reached" in point and type(point["reached"]) is not bool:fail("Stato tappa non valido")
+   if "booking_id" in point or "location_id" in point:
+    if any(not isinstance(point.get(k),str) or not ID.fullmatch(point[k]) for k in ("booking_id","location_id")):fail("Riferimento luogo non valido")
   if d.get("route_mode","drive") not in ("drive","walk","bicycle"):fail("Modalità percorso non valida")
   events=d.get("events",[]);checks=d.get("checks",[])
   if not isinstance(events,list) or not isinstance(checks,list) or len(events)>100 or len(checks)>100 or any(not isinstance(x,str) for x in checks):fail("Eventi o checklist non validi")
@@ -727,7 +739,8 @@ def register_routes(app,*,user,csrf,conn,data_path,ph,record,tz):
    r=load(c,owner,tid);m,_,_=read_archive(r["archive"])
    day=next((d for d in m.get("days",[]) if d["date"]==b.get("date")),None)
    if day is None:fail("Giornata non trovata",404)
-   points=day.get("route_points",[])
+   points=[resolve_route_point(m,p) for p in day.get("route_points",[])]
+   if any(p is None for p in points):fail("Un luogo collegato non è più disponibile: aggiorna la Roadmap")
    mode=day.get("route_mode","drive")
   key=service(owner,"geoapify")
   if not key:fail("Configura la chiave Geoapify in Servizi Viaggi")
