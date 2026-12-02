@@ -276,3 +276,39 @@ def test_offline_expense_queue_idempotency(tmp_path):
  r=c.post(url+"/expenses/sync",headers=s,json=body);assert r.json()["revision"]==2 and r.json()["manifest"]["expenses"]==[]
  assert c.post(url+"/expenses/sync",headers=s,json={"entries":[{"id":"b"*32,"fields":{"title":"Bad","amount":"-1","currency":"EUR"}}]}).status_code==400
  c.close()
+
+
+def test_roadmap_progress_shared(tmp_path):
+ from app.personal_trips import resolve_route_point
+ c,h=init(tmp_path);p="/api/personal";mobile="/api/mobile/v1"
+ assert c.post(p+"/unlock",headers=h,json={"pin":"123456","confirm":"123456"}).status_code==200
+ raw,m=sample()
+ assert c.post(p+"/trips/import",headers=h,files={"file":("test.zip",raw,"application/zip")}).status_code==200
+ url=p+"/trips/"+m["trip"]["id"]
+ data=c.get(url).json()
+ loc={"id":"hotel-location","label":"Synthetic destination","lat":45.0,"lon":10.0}
+ data["manifest"]["bookings"][0]["locations"]=[loc]
+ day=data["manifest"]["days"][0]
+ day["route_points"]=[{**loc,"id":"roadmap-point","booking_id":"hotel-test","location_id":"hotel-location"}]
+ assert c.put(url,headers=h,json=data).status_code==200
+ code=c.post(p+"/mobile/pair",headers=h).json()["code"]
+ device=c.post(mobile+"/pair",json={"code":code}).json()
+ dev={"Authorization":"Bearer "+device["device_token"]}
+ s={"Authorization":"Bearer "+c.post(mobile+"/unlock",headers=dev,json={"pin":"123456"}).json()["session_token"]}
+ endpoint=mobile+"/trips/"+m["trip"]["id"]+"/roadmap-progress"
+ payload={"revision":1,"date":day["date"],"id":"roadmap-point","reached":True}
+ assert c.post(endpoint,headers=dev,json=payload).status_code==401
+ assert c.post(endpoint,headers=s,json={**payload,"reached":"true"}).status_code==400
+ response=c.post(endpoint,headers=s,json=payload)
+ assert response.status_code==200,response.text
+ assert c.post(endpoint,headers=s,json=payload).status_code==409
+ updated=c.get(url).json()
+ assert updated["manifest"]["days"][0]["route_points"][0]["reached"] is True
+ updated["manifest"]["bookings"][0]["locations"][0]["lat"]=46.0
+ assert c.put(url,headers=h,json=updated).status_code==200
+ saved=c.get(url).json()["manifest"]
+ point=saved["days"][0]["route_points"][0]
+ assert resolve_route_point(saved,point)["lat"]==46.0
+ saved["bookings"][0]["locations"]=[]
+ assert resolve_route_point(saved,point) is None
+ c.close()
