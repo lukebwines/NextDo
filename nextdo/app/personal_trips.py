@@ -41,6 +41,7 @@ def resolve_route_point(manifest,point):
  """Resolve a linked booking location; never navigate to a stale deleted location."""
  if not point.get("booking_id") and not point.get("location_id"):return point
  booking=next((x for x in manifest.get("bookings",[]) if x.get("id")==point.get("booking_id")),None)
+ if booking and re.search(r"annullat|cancellat|cancelled",str(booking.get("status","")),re.I):return None
  loc=next((x for x in booking.get("locations",[]) if x.get("id")==point.get("location_id")),None) if booking else None
  if loc is None:return None
  return {**loc,"id":point["id"],"reached":point.get("reached",False)}
