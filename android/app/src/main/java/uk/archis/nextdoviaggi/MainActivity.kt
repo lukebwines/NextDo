@@ -1741,7 +1741,7 @@ class MainActivity : ComponentActivity() {
     private fun bookingDayEntries(t:TripPackage,d:JSONObject):List<Pair<JSONObject,List<String>>>{
         return t.bookings.mapNotNull{b->
             val kind=bookingModel(b,t.templates).id
-            if(kind in listOf("insurance","esim","flight","train")||Regex("annullat|cancellat|cancelled",RegexOption.IGNORE_CASE).containsMatchIn(b.str("status")))return@mapNotNull null
+            if(kind in listOf("insurance","esim")||Regex("annullat|cancellat|cancelled",RegexOption.IGNORE_CASE).containsMatchIn(b.str("status")))return@mapNotNull null
             val pairs=when(kind){
                 "hotel"->listOf("Check-in" to """^check[\s-]*in$""","Check-out" to """^check[\s-]*out$""")
                 "car"->listOf("Ritiro" to "^ritiro$","Riconsegna" to "^riconsegna$")
@@ -1755,12 +1755,16 @@ class MainActivity : ComponentActivity() {
             }
             val dates=bookingDates(b.str("date"))
             val actions=mutableListOf<String>()
+            val segments=b.arr("flight_segments")
+            if(kind=="flight"&&segments.isNotEmpty()){
+                for(f in segments)if(f.str("date")==d.str("date"))actions.add("Partenza "+f.str("number")+" · "+f.str("from")+" → "+f.str("to"))
+            }
             for((i,pair) in pairs.withIndex()){
                 val explicit=fields.filter{Regex(pair.second,RegexOption.IGNORE_CASE).matches(it.first.trim())}.flatMap{bookingDates(it.second)}.distinct()
                 val day=if(explicit.size==1)explicit[0] else if(explicit.isEmpty()&&dates.size==2)dates[i] else null
                 if(day==d.str("date"))actions.add(pair.first)
             }
-            if(actions.isEmpty()&&dates.size==1&&dates[0]==d.str("date"))actions.add("Prenotazione")
+            if(actions.isEmpty()&&!(kind=="flight"&&segments.isNotEmpty())&&dates.size==1&&dates[0]==d.str("date"))actions.add("Prenotazione")
             if(actions.isEmpty())null else b to actions.toList()
         }
     }
@@ -1836,7 +1840,11 @@ class MainActivity : ComponentActivity() {
                     Box(Modifier.padding(top=4.dp).width(2.dp).height(60.dp).background(Teal.copy(alpha=.3f)))
                 }
                 Column(Modifier.weight(1f)) {
-                    TravelCard(e.str("title"),e.str("details")) {
+                    TravelCard(booking?.str("title")?:e.str("title"),e.str("details")) {
+                        if(booking!=null){
+                            Text("Prenotazione collegata · "+booking.str("date")+" · "+booking.str("status"),color=Muted)
+                            if(e.str("title")!=booking.str("title"))Text("Evento originale: "+e.str("title"),color=Muted)
+                        }
                         if(canEdit()) TextButton(onClick={edit("event",e,JSONObject().put("date",selectedDay).put("index",eventIndex))},enabled=!busy){Text("Modifica evento")}
                         if(e.optBoolean("warning")) Pill("ATTENZIONE",Sand)
                         if(booking!=null){
