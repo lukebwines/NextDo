@@ -18,6 +18,10 @@ on:
         description: "Pubblica dopo approvazione finale"
         type: boolean
         default: false
+      expected_sha256:
+        description: "SHA-256 dell'APK preflight verificato sul dispositivo (obbligatorio per publish=true)"
+        required: false
+        type: string
 permissions:
   contents: read
 concurrency:
@@ -97,6 +101,9 @@ jobs:
           grep -Fq "versionCode='$code'" <<< "$package"
           printf '%s\n' "$report" "$package"
       - name: Genera metadati
+        env:
+          EXPECTED_SHA256: ${{ inputs.expected_sha256 }}
+          PUBLISH: ${{ inputs.publish }}
         run: |
           python3 - <<'PY'
           import hashlib, json, pathlib, re, os
@@ -105,6 +112,12 @@ jobs:
           code = int(re.search(r'versionCode\s*=\s*(\d+)', gradle).group(1))
           assert re.fullmatch(r'\d+\.\d+\.\d+', version)
           sha = hashlib.sha256(pathlib.Path("dist/nextdo-viaggi.apk").read_bytes()).hexdigest()
+          expected = os.environ.get("EXPECTED_SHA256", "").strip().lower()
+          publish = os.environ.get("PUBLISH", "").lower() == "true"
+          if publish and not re.fullmatch(r"[a-f0-9]{64}", expected):
+              raise SystemExit("Per pubblicare indicare lo SHA-256 dell'APK preflight verificato sul dispositivo")
+          if expected and sha != expected:
+              raise SystemExit("L'APK ricostruito non coincide con l'APK preflight verificato")
           pathlib.Path("dist/nextdo-viaggi.json").write_text(json.dumps({
               "packageName": "uk.archis.nextdoviaggi", "versionName": version,
               "versionCode": code, "sha256": sha
@@ -112,12 +125,21 @@ jobs:
           with open(os.environ["GITHUB_ENV"], "a") as f:
               f.write("ANDROID_VERSION=" + version + "\n")
           PY
+      - name: Conserva APK firmato per verifica sul dispositivo
+        uses: actions/upload-artifact@v4
+        with:
+          name: nextdo-android-${{ env.ANDROID_VERSION }}
+          path: |
+            dist/nextdo-viaggi.apk
+            dist/nextdo-viaggi.json
+          if-no-files-found: error
+          retention-days: 30
       - name: Pubblica release
         if: github.event_name == 'push' || inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_NOTES: >-
-            ${{ github.event_name == 'push' && 'Versione stabile: agenda professionale completa, allegati personali, interfaccia e aggiornamenti stabili. Aggiornare prima NextDo Web 0.2.25. NextDo Connect non attivo.' || inputs.notes }}
+            ${{ github.event_name == 'push' && 'Versione stabile: agenda professionale completa, allegati personali, interfaccia e aggiornamenti stabili. NextDo Connect resta separato.' || inputs.notes || 'Roadmap unificata, mappa integrata, gestione tappe e riconciliazione esplicita di eventi e spese, note e miglioramenti di agenda e ricerca. Richiede NextDo Web 0.2.28.' }}
         run: |
           set -euo pipefail
           tag="android-v$ANDROID_VERSION"

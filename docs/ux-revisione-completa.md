@@ -135,8 +135,9 @@ Paginazione visuale di 50 elementi nelle liste professionali e personali, conteg
 3. Verificare con la chiave Geoapify effettivamente configurata che Web e APK carichino le tessere; non inviare il programma del viaggio al servizio.
 4. Effettuare un backup Home Assistant/Supervisor e verificare che comprenda database, allegati, configurazione e segreti necessari; predisporre e documentare il rollback. La prova di ripristino reale è ancora da eseguire.
 5. Verificare la disponibilità dei secrets di firma Android `ANDROID_KEYSTORE_B64` e `ANDROID_KEYSTORE_PASSWORD`. I relativi valori non sono leggibili tramite il connettore GitHub.
-6. Dopo l'integrazione in `main`, eseguire il workflow manuale di firma con versione 0.2.20 e `publish=false` come preflight; solo dopo esito positivo, eseguirlo con `publish=true` per pubblicare `android-v0.2.20`.
-7. Aggiornare l'add-on Web 0.2.28 solo dopo il backup e verificare la versione effettivamente installata. Installare l'APK 0.2.20 solo dopo la pubblicazione firmata e la verifica del certificato.
+6. Dopo l'integrazione in `main`, eseguire il workflow manuale con versione 0.2.20 e `publish=false`. Il workflow firma l'APK, verifica il certificato e conserva l'APK e il JSON SHA-256 come artifact scaricabile per il collaudo sul Galaxy A37.
+7. Dopo il collaudo fisico, eseguire nuovamente il workflow con `publish=true`, note di rilascio ed `expected_sha256` copiato dal JSON dell'artifact verificato. Il workflow ricostruisce l'APK e pubblica `android-v0.2.20` soltanto se lo SHA-256 coincide con quello testato.
+8. Aggiornare l'add-on Web 0.2.28 solo dopo il backup e verificare la versione effettivamente installata. Installare l'APK 0.2.20 pubblicato solo dopo la verifica del certificato e della corrispondenza SHA-256.
 8. Mantenere NextDo Connect in sola lettura; le scritture reali restano fuori da questo rilascio.
 
 ### Decisione di rilascio
