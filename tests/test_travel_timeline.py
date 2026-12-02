@@ -62,13 +62,18 @@ def test_timeline_archive_and_mobile_read(tmp_path):
 
 
 def test_timeline_map_tiles_require_private_access_and_return_png(tmp_path, monkeypatch):
+    import io
+    from PIL import Image
     from app import personal_travel_tools
 
     calls = []
+    image = io.BytesIO()
+    Image.new("RGB", (768, 768), (220, 230, 238)).save(image, format="PNG")
+    png = image.getvalue()
 
     def fake_tile(z, x, y, key):
         calls.append((z, x, y, key))
-        return b"\\x89PNG\\r\\n\\x1a\\nsynthetic-map"
+        return png
 
     monkeypatch.setattr(personal_travel_tools, "diary_tile", fake_tile)
     c, h = init(tmp_path)
@@ -83,7 +88,7 @@ def test_timeline_map_tiles_require_private_access_and_return_png(tmp_path, monk
     response = c.get(web_tile)
     assert response.status_code == 200, response.text
     assert response.headers["content-type"].startswith("image/png")
-    assert response.content.startswith(b"\\x89PNG")
+    assert response.content == png
     assert calls[-1][:3] == (3, 1, 1)
 
     code = c.post(p + "/mobile/pair", headers=h).json()["code"]
