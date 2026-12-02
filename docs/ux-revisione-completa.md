@@ -131,14 +131,14 @@ Paginazione visuale di 50 elementi nelle liste professionali e personali, conteg
 
 ### Gate operativi prima del rilascio
 1. Acquisire gli esiti CI sul commit di audit aggiornato e correggere eventuali regressioni.
-2. Verificare su Galaxy A37 l'apertura del viaggio, Roadmap, tappe, navigazione, consenso e caricamento cartografico reale, comportamento offline e documenti.
-3. Verificare con la chiave Geoapify effettivamente configurata che Web e APK carichino le tessere; non inviare il programma del viaggio al servizio.
-4. Effettuare un backup Home Assistant/Supervisor e verificare che comprenda database, allegati, configurazione e segreti necessari; predisporre e documentare il rollback. La prova di ripristino reale è ancora da eseguire.
-5. Verificare la disponibilità dei secrets di firma Android `ANDROID_KEYSTORE_B64` e `ANDROID_KEYSTORE_PASSWORD`. I relativi valori non sono leggibili tramite il connettore GitHub.
-6. Dopo l'integrazione in `main`, eseguire il workflow manuale con versione 0.2.20 e `publish=false`. Il workflow firma l'APK, verifica il certificato e conserva l'APK e il JSON SHA-256 come artifact scaricabile per il collaudo sul Galaxy A37.
-7. Dopo il collaudo fisico, eseguire nuovamente il workflow con `publish=true`, note di rilascio ed `expected_sha256` copiato dal JSON dell'artifact verificato. Il workflow ricostruisce l'APK e pubblica `android-v0.2.20` soltanto se lo SHA-256 coincide con quello testato.
-8. Aggiornare l'add-on Web 0.2.28 solo dopo il backup e verificare la versione effettivamente installata. Installare l'APK 0.2.20 pubblicato solo dopo la verifica del certificato e della corrispondenza SHA-256.
-8. Mantenere NextDo Connect in sola lettura; le scritture reali restano fuori da questo rilascio.
+2. Effettuare un backup Home Assistant/Supervisor e verificare che comprenda database, allegati, configurazione e segreti necessari; predisporre il rollback. La prova di ripristino reale è ancora da eseguire.
+3. Dopo l'integrazione in `main`, aggiornare l'add-on Web a 0.2.28 e verificare la versione installata e la compatibilità con l'APK stabile 0.2.19. Il Web va aggiornato prima dell'APK candidato perché quest'ultimo utilizza le nuove API Roadmap.
+4. Eseguire il workflow manuale Android con versione 0.2.20 e `publish=false`. Il workflow verifica la presenza dei secrets `ANDROID_KEYSTORE_B64` e `ANDROID_KEYSTORE_PASSWORD`, firma l'APK, verifica il certificato già distribuito e conserva APK e JSON SHA-256 come artifact scaricabile.
+5. Installare sul Galaxy A37 l'artifact preflight e verificare viaggio, Roadmap, tappe, navigazione, consenso e caricamento cartografico reale con la chiave Geoapify configurata, comportamento offline e documenti. Il servizio cartografico deve ricevere soltanto le richieste di tessere, non il programma del viaggio.
+6. Solo dopo il superamento del collaudo fisico, eseguire nuovamente il workflow con `publish=true`, note di rilascio ed `expected_sha256` copiato dal JSON dell'artifact verificato. La pubblicazione `android-v0.2.20` avviene soltanto se il nuovo APK firmato ha lo stesso SHA-256 di quello provato sul dispositivo.
+7. Verificare la release e la corrispondenza dell'APK pubblicato con quello preflight. Se sul Galaxy è già installato l'artifact con lo stesso SHA-256, non occorre una seconda installazione.
+8. Dopo il rilascio, riconciliare le voci pregresse del viaggio con le prenotazioni tramite selezione esplicita, senza abbinamenti automatici ambigui e senza alterare importi, testi, documenti o prenotazioni.
+9. Mantenere NextDo Connect in sola lettura; le scritture reali restano fuori da questo rilascio.
 
 ### Decisione di rilascio
 Il controllo del codice e la CI automatizzata costituiscono la base per il rilascio, ma non sostituiscono i gate operativi sopra elencati. La PR #83 resta in bozza fino al loro completamento. Nessuna versione intermedia deve essere distribuita.
