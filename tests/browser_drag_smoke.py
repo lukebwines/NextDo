@@ -421,6 +421,7 @@ def main():
      booking_dialog.get_by_role('button',name='Annulla',exact=True).click()
      booking_dialog.wait_for(state='detached')
      weather_page.get_by_role('button',name='Roadmap',exact=True).click()
+     weather_page.get_by_role('heading',name='Destinazioni dalle prenotazioni',exact=True).wait_for()
      weather_page.get_by_role('heading',name='Prenotazioni della giornata',exact=True).wait_for()
      weather_page.get_by_role('heading',name='Synthetic hotel roadmap',exact=True).wait_for()
      assert 'Check-in' in weather_page.locator('.travel-card',has=weather_page.get_by_role('heading',name='Synthetic hotel roadmap',exact=True)).last.inner_text()
