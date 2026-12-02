@@ -169,3 +169,23 @@
 .roadmap-map>summary{cursor:pointer;font-weight:700;margin-bottom:8px}
 .roadmap-map svg{display:block;width:100%;max-width:640px;max-height:460px;margin:12px auto;background:#162c3f;border:1px solid var(--travel-border);border-radius:12px}
 .roadmap-next .toolbar .btn:last-child{font-weight:700}
+
+/* Roadmap final hierarchy: navigation first, planning tools on demand. */
+.roadmap-plan,.roadmap-stops,.roadmap-next{min-width:0}
+.roadmap-plan{margin-bottom:14px}
+.roadmap-stops .travel-mini>div:first-child,.roadmap-next .travel-mini>div:first-child{min-width:0;overflow-wrap:anywhere}
+.roadmap-stops .travel-mini .sub{overflow-wrap:anywhere}
+.roadmap-next>h2:first-child{font-size:12px!important;letter-spacing:.045em;text-transform:uppercase;opacity:.8}
+.roadmap-next>h2:nth-child(2){font-size:clamp(20px,3vw,30px)!important;overflow-wrap:anywhere}
+.roadmap-tools>summary,.roadmap-directory>summary,.roadmap-map>summary{cursor:pointer;min-height:44px;display:list-item;padding-block:10px;font-weight:700}
+.roadmap-tools>section{margin:8px 0 0;padding:12px!important}
+.roadmap-section-title{font-size:18px;margin:18px 0 10px}
+.roadmap-plan :focus-visible,.roadmap-map :focus-visible,.roadmap-tools :focus-visible,.roadmap-directory :focus-visible{outline:2px solid var(--travel-accent);outline-offset:3px}
+@media(max-width:640px){
+ .roadmap-plan .travel-card{padding:14px!important}
+ .roadmap-next .toolbar,.roadmap-stops .toolbar{gap:8px}
+ .roadmap-plan .btn,.roadmap-map .btn,.roadmap-tools .btn{min-height:44px}
+ .roadmap-strip{max-width:100%}
+ .roadmap-map svg{max-height:320px}
+ .roadmap-stops .travel-mini{align-items:flex-start}
+}
