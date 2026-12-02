@@ -1870,6 +1870,19 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+    @Composable private fun DailyRoadmapMap(t:TripPackage,d:JSONObject){
+        var expanded by remember(t.id,d.str("date")){mutableStateOf(false)}
+        val positions=d.arr("route_points").mapIndexedNotNull{index,p->roadmapLocation(t,p)?.let{index+1 to it}}
+        val cfg=connection
+        val loader:((Int,Int,Int,(Bitmap)->Unit)->Unit)?=if(!offline&&cfg!=null&&session.isNotBlank()){z,x,y,done->
+            val token=session
+            task({val raw=TravelApi(cfg.str("url")).call("/trips/"+segment(t.id)+"/timeline/map/"+z+"/"+x+"/"+y,token,limit=4*1024*1024);BitmapFactory.decodeByteArray(raw,0,raw.size)?:error("Mappa non valida")}){done(it)}
+        }else null
+        TravelCard("Mappa della giornata",if(offline)"Posizioni disponibili nella copia offline" else "Posizioni salvate e cartografia su richiesta"){
+            TextButton(onClick={expanded=!expanded}){Text(if(expanded)"Nascondi mappa" else "Mostra mappa")}
+            if(expanded)RoadmapMap(positions,loader,busy){navigate(it,true)}
+        }
+    }
     private fun explicitClock(value:String):Int?{
         val matches=Regex("""(?:^|[\sT])([01]?\d|2[0-3]):([0-5]\d)(?=$|[\s:–—-])""").findAll(value.trim()).toList()
         if(matches.size!=1)return null
@@ -1900,6 +1913,7 @@ class MainActivity : ComponentActivity() {
         }
         RoadmapStops(t,d)
         SuggestedDestinations(t,d)
+        DailyRoadmapMap(t,d)
         BookingSchedule(t,d)
         Text("Programma della giornata",fontSize=20.sp,fontWeight=FontWeight.Bold)
         for((eventIndex,e) in orderedEvents(d.arr("events"))) {
