@@ -1892,15 +1892,43 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        var editBooking by remember(t.id,d.str("date")){mutableStateOf<String?>(null)}
+        var editLocation by remember(t.id,d.str("date")){mutableStateOf<String?>(null)}
+        var editFields by remember(t.id,d.str("date")){mutableStateOf<Map<String,String>>(emptyMap())}
+        var resetCoordinates by remember(t.id,d.str("date")){mutableStateOf(false)}
+        val fields=listOf("label" to "Nome","address" to "Indirizzo","role" to "Ruolo","code" to "Codice","time" to "Data / ora","notes" to "Note")
+        fun openLocation(booking:JSONObject,loc:JSONObject?){
+            editBooking=booking.str("id");editLocation=loc?.str("id")
+            editFields=fields.associate{(k,_)->k to (loc?.str(k)?:when(k){"label"->booking.str("title");"address"->booking.str("place");"role"->"Tappa";else->""})}
+            resetCoordinates=false
+        }
         var expanded by remember(t.id,d.str("date")){mutableStateOf(false)}
         TravelCard("Tutti i luoghi del viaggio"){
             TextButton(onClick={expanded=!expanded}){Text(if(expanded)"Nascondi luoghi" else "Mostra luoghi")}
             if(expanded)for(booking in t.bookings){
                 Text(booking.str("title"),fontWeight=FontWeight.Bold)
                 val locations=booking.arr("locations")
-                if(locations.isNotEmpty())locations.forEach{Location(it)} else MapActions(booking)
+                if(locations.isNotEmpty())locations.forEach{loc->
+                    Location(loc)
+                    if(canEdit())TextButton(onClick={openLocation(booking,loc)},enabled=!busy){Text("Correggi luogo · "+loc.str("label"))}
+                } else MapActions(booking)
+                if(canEdit())TextButton(onClick={openLocation(booking,null)},enabled=!busy&&locations.size<30){Text("+ Luogo")}
             }
         }
+        if(editBooking!=null)AlertDialog(onDismissRequest={editBooking=null},title={Text(if(editLocation==null)"Aggiungi luogo" else "Correggi luogo")},text={
+            Column(Modifier.heightIn(max=400.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
+                for((k,label) in fields)OutlinedTextField(value=editFields[k].orEmpty(),onValueChange={editFields=editFields+(k to it)},label={Text(label)},singleLine=k!="notes")
+                if(editLocation!=null)Row(verticalAlignment=Alignment.CenterVertically){
+                    Checkbox(checked=resetCoordinates,onCheckedChange={resetCoordinates=it})
+                    Text("Cerca nuovamente le coordinate")
+                }
+                Text("I dati originali della prenotazione restano invariati. Dopo il salvataggio, usa Prepara mappa della giornata.",fontSize=12.sp)
+            }
+        },confirmButton={TextButton(onClick={
+            val body=JSONObject().put("booking_id",editBooking).put("fields",JSONObject(editFields)).put("reset_geo",resetCoordinates)
+            editLocation?.let{body.put("location_id",it)}
+            roadmapEdit(t,d.str("date"),if(editLocation==null)"add_location" else "edit_location",body);editBooking=null
+        },enabled=!busy&&editFields["label"].orEmpty().isNotBlank()&&editFields.values.all{it.length<=500}){Text("Salva luogo")}},dismissButton={TextButton(onClick={editBooking=null}){Text("Annulla")}})
     }
     @Composable private fun RoadmapTools(t:TripPackage,d:JSONObject){
         val date=d.str("date")
