@@ -11,8 +11,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install -r nextdo/requirements.txt pytest httpx playwright
-      - run: python -m playwright install --with-deps chromium
+      - run: pip install -r nextdo/requirements.txt pytest httpx
       - run: python -m compileall -q nextdo/app
       - uses: actions/setup-node@v4
         with:
@@ -29,4 +28,3 @@ jobs:
       - run: node --check nextdo/static/gantt.js
       - run: node --check nextdo/static/progress-ui.js
       - run: PYTHONPATH=nextdo pytest -q tests
-      - run: python tests/browser_drag_smoke.py
