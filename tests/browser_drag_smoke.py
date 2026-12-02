@@ -4,6 +4,7 @@ Runs only with Playwright installed. Uses a temporary database and synthetic
 users; does not touch the Home Assistant installation or real user records.
 """
 import io
+import json
 import os
 import socket
 import subprocess
