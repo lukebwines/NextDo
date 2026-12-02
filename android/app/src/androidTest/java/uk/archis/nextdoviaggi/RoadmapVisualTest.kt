@@ -48,7 +48,7 @@ class RoadmapVisualTest {
         compose.onNodeWithText("Centra").performClick()
         compose.waitForIdle()
         val context=InstrumentationRegistry.getInstrumentation().targetContext
-        val directory=checkNotNull(context.getExternalFilesDir(null))
+        val directory=context.filesDir
         val image=compose.onRoot().captureToImage().asAndroidBitmap()
         File(directory,"roadmap-visual.png").outputStream().use{image.compress(Bitmap.CompressFormat.PNG,100,it)}
         compose.onAllNodesWithText("Naviga")[0].performScrollTo().performClick()
