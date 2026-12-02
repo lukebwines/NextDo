@@ -369,3 +369,62 @@ def test_reconcile_booking_preserves_legacy_data(tmp_path):
  assert c.get(url).json()["manifest"]==result.json()["manifest"]
  assert c.get(url+"/documents/test.pdf").content==b"%PDF-synthetic"
  c.close()
+
+
+def test_mobile_prepare_roadmap_atomic_and_shared(tmp_path,monkeypatch):
+ from app import personal_travel_tools as tools
+ c,h=init(tmp_path);p="/api/personal";mobile="/api/mobile/v1"
+ assert c.post(p+"/unlock",headers=h,json={"pin":"123456","confirm":"123456"}).status_code==200
+ raw,m=sample()
+ assert c.post(p+"/trips/import",headers=h,files={"file":("test.zip",raw,"application/zip")}).status_code==200
+ url=p+"/trips/"+m["trip"]["id"]
+ data=c.get(url).json()
+ hotel=data["manifest"]["bookings"][0]
+ hotel["locations"]=[{"id":"hotel-location","label":"Synthetic hotel","address":"Original hotel address"}]
+ hotel["price"]="EUR 120,50"
+ data["manifest"]["bookings"].append({"id":"parking-test","title":"Synthetic parking","type":"Parking","date":"2027-01-01","place":"Synthetic parking address","lines":[],"fields":[]})
+ day=data["manifest"]["days"][0]
+ day["route_points"]=[{"id":"roadmap-point","label":"Synthetic hotel","booking_id":hotel["id"],"location_id":"hotel-location","reached":True}]
+ assert c.put(url,headers=h,json=data).status_code==200
+ assert c.post(p+"/services",headers=h,json={"geoapify":"synthetic_key"}).status_code==200
+ queries=[]
+ def geocode(query,key):
+  assert key=="synthetic_key"
+  queries.append(query)
+  return [{"address":"Matched "+query,"lat":45.5,"lon":12.3,"source":"Geoapify / OpenStreetMap"}]+([{"address":"Alternate","lat":34.0,"lon":-118.2,"source":"Geoapify / OpenStreetMap"}] if "parking" in query else [])
+ monkeypatch.setattr(tools,"geocode",geocode)
+ code=c.post(p+"/mobile/pair",headers=h).json()["code"]
+ device=c.post(mobile+"/pair",json={"code":code}).json()
+ dev={"Authorization":"Bearer "+device["device_token"]}
+ s={"Authorization":"Bearer "+c.post(mobile+"/unlock",headers=dev,json={"pin":"123456"}).json()["session_token"]}
+ endpoint=mobile+"/trips/"+m["trip"]["id"]
+ rev=c.get(endpoint,headers=s).json()["revision"]
+ payload={"revision":rev,"date":day["date"],"destinations":[{"booking_id":"parking-test","location_id":""}]}
+ assert c.post(endpoint+"/roadmap-prepare",headers=dev,json=payload).status_code==401
+ r=c.post(endpoint+"/roadmap-prepare",headers=s,json=payload)
+ assert r.status_code==200,r.text
+ preview=r.json()
+ assert queries==["Original hotel address","Synthetic parking address"]
+ assert [len(row["results"]) for row in preview["rows"]]==[1,2]
+ assert c.get(endpoint,headers=s).json()["revision"]==rev
+ assert c.post(endpoint+"/roadmap-apply",headers=s,json={"preview":preview["preview"]+"x","choices":[0,1]}).status_code==400
+ assert c.post(endpoint+"/roadmap-apply",headers=s,json={"preview":preview["preview"],"choices":[0,8]}).status_code==400
+ r=c.post(endpoint+"/roadmap-apply",headers=s,json={"preview":preview["preview"],"choices":[0,1]})
+ assert r.status_code==200,r.text
+ saved=r.json()
+ assert saved["revision"]==rev+1
+ b=saved["manifest"]["bookings"][0]
+ assert b["price"]=="EUR 120,50" and b["doc"]=="test.pdf"
+ assert b["locations"][0]["address"]=="Original hotel address"
+ assert b["locations"][0]["geocoded_address"]=="Matched Original hotel address"
+ assert saved["manifest"]["bookings"][-1]["place"]=="Synthetic parking address"
+ points=saved["manifest"]["days"][0]["route_points"]
+ assert len(points)==2 and points[0]["id"]=="roadmap-point" and points[0]["reached"] is True
+ assert points[1]["reached"] is False
+ assert c.get(endpoint+"/documents/test.pdf",headers=s).content==b"%PDF-synthetic"
+ assert c.post(endpoint+"/roadmap-apply",headers=s,json={"preview":preview["preview"],"choices":[0,1]}).status_code==409
+ assert c.post(endpoint+"/roadmap-route",headers=s,json={"revision":rev+1,"date":day["date"]}).status_code==400
+ r=c.post(endpoint+"/roadmap-edit",headers=s,json={"revision":rev+1,"date":day["date"],"action":"add_manual","label":"Free stop","address":"Free address"})
+ assert r.status_code==200,r.text
+ assert r.json()["manifest"]["days"][0]["route_points"][-1]["label"]=="Free stop"
+ c.close()
