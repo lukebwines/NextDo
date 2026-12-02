@@ -842,6 +842,35 @@ const NextDoPersonal=(()=>{
    return item;
   }));
  }
+ function suggestedDestinations(d){
+  const entries=bookingDayEntries(trip.manifest,d),out=[],seen=new Set();
+  for(const e of d.events||[]){
+   const b=trip.manifest.bookings.find(x=>x.id===e.bid);
+   if(b&&!entries.some(x=>x.booking.id===b.id)&&!['insurance','esim'].includes(bookingKind(b))&&!/annullat|cancellat|cancelled/i.test(String(b.status||'')))entries.push({booking:b,actions:[]});
+  }
+  for(const {booking:b,actions} of entries){
+   const kind=bookingKind(b),locations=b.locations||[];
+   let selected=locations.filter(l=>bookingDates(l.time).length===1&&bookingDates(l.time)[0]===d.date);
+   if(!selected.length&&locations.length===1&&!bookingDates(locations[0].time).length&&kind!=='flight'&&kind!=='train')selected=locations;
+   if(!selected.length&&['flight','train','car','parking'].includes(kind))selected=locations.filter(l=>!bookingDates(l.time).length&&actions.some(a=>a.toLowerCase()===String(l.role||'').trim().toLowerCase()));
+   if(!selected.length&&!locations.length&&!['flight','train'].includes(kind)&&mapQuery(b))selected=[{label:b.title,address:b.place||'',map:b.map}];
+   for(const l of selected){
+    const key=b.id+'|'+(l.id||'original');
+    if(seen.has(key)||(!mapQuery(l)&&!l.map))continue;
+    seen.add(key);out.push({b,l,actions});
+   }
+  }
+  return out;
+ }
+ function suggestedDestinationCard(d){
+  const proposals=suggestedDestinations(d).filter(({b,l})=>!(d.route_points||[]).some(p=>p.booking_id===b.id&&(p.location_id===l.id||!l.id)));
+  if(!proposals.length)return null;
+  const item=card('Destinazioni dalle prenotazioni',paragraph('Disponibili senza ricopiare indirizzi. L’ordine delle tappe è da confermare; non rappresenta una navigazione automatica.'));
+  for(const {b,l,actions} of proposals){
+   item.append(el('div',{class:'travel-mini'},[el('div',{},[node('strong','',l.label||b.title),paragraph([actions.join(' / '),l.address,located(l)?'GPS pronto':'Coordinate da verificare'].filter(Boolean).join(' · '))]),toolbar(locationNav(l),l.id?btn('Aggiungi alla sequenza',async()=>{if(busy)return;busy=true;try{await save(t=>{const day=t.manifest.days.find(x=>x.date===d.date),points=day.route_points||(day.route_points=[]);if(points.some(p=>p.booking_id===b.id&&p.location_id===l.id))return;points.push({...clone(l),id:'loc-'+uid(),booking_id:b.id,location_id:l.id})})}catch(e){report(e)}finally{busy=false}},'small'):btn('Conferma luogo',()=>geoEditor(b,trip.manifest.bookings.indexOf(b)),'small'))]));
+  }
+  return item;
+ }
  function roadmapLocations(d){
   const points=d.route_points||[],pending=points.find(p=>!p.reached&&resolveRoadPoint(p));
   const next=pending&&resolveRoadPoint(pending);
@@ -1186,7 +1215,7 @@ const NextDoPersonal=(()=>{
    const d=m.days.find(x=>x.date===selected)||m.days[0];if(!d)return;
    root.append(el('div',{class:'travel-days'},m.days.map(day=>btn(dayFmt(day.date),()=>{selected=day.date;render(main)},day.date===d.date?'primary':'small'))));
    root.append(card([d.date,d.place,d.headline].filter(Boolean).join(' · '),spotPhoto(m.travel_photos?.['day:'+d.date]),paragraph(d.description),toolbar(btn('Foto della giornata',()=>coverEditor('day:'+d.date,d.place||d.headline),'small'),btn('Modifica giornata',()=>dayEdit(d),'small'),btn('+ Evento',()=>eventEdit(d,{},-1),'primary'))));
-   root.append(roadmapLocations(d),roadmapMap(d),routeCard(d),roadmapDirectory());const schedule=bookingSchedule(d);if(schedule)root.append(schedule);
+   root.append(roadmapLocations(d));const destinations=suggestedDestinationCard(d);if(destinations)root.append(destinations);root.append(roadmapMap(d),routeCard(d),roadmapDirectory());const schedule=bookingSchedule(d);if(schedule)root.append(schedule);
    const timeline=el('div',{class:'travel-timeline'});root.append(timeline);
    for(const [i,e] of d.events.entries()){
     const b=m.bookings.find(x=>x.id===e.bid),g=m.guides.find(x=>x.id===e.gid);
