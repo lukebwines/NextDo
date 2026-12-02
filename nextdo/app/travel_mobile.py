@@ -181,6 +181,25 @@ def register(app,*,db,mutex,conn,allowed,ph,load,read_archive,save,new_manifest,
  def mobile_templates(req:Request):
   owner=auth(req)["owner"]
   with db() as c:return {"templates":template_catalog(c,owner)}
+ @app.post("/api/mobile/v1/trips/{tid}/reconcile-booking")
+ def reconcile_booking(tid:str,req:Request,b:dict):
+  rev=b.get("revision");kind=b.get("kind");idx=b.get("index");bid=b.get("booking_id")
+  if type(rev)!=int or type(idx)!=int or idx<0 or kind not in ("event","expense") or not isinstance(bid,str):fail(400,"Collegamento non valido")
+  with db() as c:
+   owner=auth(req)["owner"];r=load(c,owner,tid)
+   if r["revision"]!=rev:fail(409,"Il viaggio è stato modificato: ricaricare")
+   m,state,files=read_archive(r["archive"])
+   if not any(x.get("id")==bid for x in m.get("bookings",[])):fail(404,"Prenotazione non trovata")
+   if kind=="event":
+    day=next((d for d in m.get("days",[]) if d["date"]==b.get("date")),None)
+    if day is None:fail(404,"Giornata non trovata")
+    rows=day.get("events",[]);key="bid"
+   else:rows=m.get("expenses",[]);key="booking_id"
+   if idx>=len(rows):fail(404,"Voce non trovata")
+   if rows[idx].get(key):fail(409,"Voce già collegata")
+   rows[idx][key]=bid
+   revision=save(c,owner,m,state,files,rev)
+   return {"revision":revision,"manifest":m,"state":state,"templates":template_catalog(c,owner)}
  @app.post("/api/mobile/v1/trips/{tid}/roadmap-edit")
  def roadmap_edit(tid:str,req:Request,b:dict):
   rev=b.get("revision");action=b.get("action")
