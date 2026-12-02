@@ -932,7 +932,8 @@ const NextDoPersonal=(()=>{
     else if(!point.location_id&&!locations.length)addEntry({key:booking.id+'|original',bookingId:booking.id,booking,location:{...point,label:point.label||booking.title,address:point.address||booking.place||''},pointId:point.id,addPoint:false,needsLink:true,synthetic:true});
    }else addEntry({key:'point|'+point.id,location:point,pointId:point.id,addPoint:false,needsLink:false});
   }
-  for(const {booking,location,actions} of suggestedDestinations(d)){
+  for(const {b, l, actions} of suggestedDestinations(d)){
+   const booking=b,location=l;
    const key=booking.id+'|'+(location.id||'original');
    if(byKey.has(key))continue;
    addEntry({key,bookingId:booking.id,locationId:location.id||null,booking,location,actions,addPoint:true,needsLink:false,synthetic:!location.id});
