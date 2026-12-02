@@ -120,7 +120,7 @@ Paginazione visuale di 50 elementi nelle liste professionali e personali, conteg
 - API: aggiunto un test con tessera PNG sintetica per verificare risposta Web e Android, MIME type e autenticazione della mappa. Nessuna chiamata a Geoapify nei test.
 - Chromium: aggiunta la verifica del consenso esplicito alla cartografia; il test usa una tessera PNG sintetica e verifica che la richiesta non parta se l'utente rifiuta.
 - Android: aggiunto un test del componente per verificare che il caricamento non parta prima della conferma e che il callback restituisca una bitmap. Il test resta di componente, non sostituisce la prova sull'app installata.
-- Gli esiti delle nuove prove devono essere acquisiti dai workflow generati da questo commit prima di considerare chiusa la verifica automatica.
+- Verifiche automatiche finali sul commit `9c8a0d64`: 185 test API superati (1.169 warning); Chromium superato; Android compile/lint/unit test/assembleRelease superati; due test strumentali Roadmap superati a 360 dp e 390 dp. [API](https://github.com/lukebwines/NextDo/actions/runs/46858363824) · [Chromium](https://github.com/lukebwines/NextDo/actions/runs/46858363858) · [Android](https://github.com/lukebwines/NextDo/actions/runs/46858363812). Artifact `android-roadmap-visual` disponibile. I test usano dati e tessere sintetiche: non certificano la cartografia Geoapify reale né il Galaxy A37.
 
 ### Esito dell'audit funzionale e limiti residui
 - La Roadmap Web ricava le giornate dalle prenotazioni, distingue importi preventivati e spese effettive e non duplica gli eventi già collegati. Le date ambigue non sono attribuite automaticamente.
