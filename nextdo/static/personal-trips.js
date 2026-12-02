@@ -1060,7 +1060,7 @@ const NextDoPersonal=(()=>{
   root.append(header);
   if(tab==='panoramica'){
    const next=m.days.find(d=>d.date>=today)||m.days[0];
-   const nextCard=()=>card('Prossima tappa',paragraph(next?dayFmt(next.date)+' · '+[next.place,next.headline].filter(Boolean).join(' — '):'Da pianificare'),paragraph(next?.description),btn('Apri programma',()=>{selected=next?.date;switchTab('giornata')},'primary'));
+   const nextCard=()=>{const stop=(next?.route_points||[]).find(p=>!p.reached&&resolveRoadPoint(p));const loc=stop&&resolveRoadPoint(stop);return card('Prossima destinazione',paragraph(next?dayFmt(next.date)+' · '+[next.place,next.headline].filter(Boolean).join(' — '):'Da pianificare'),loc?locationLine(loc):paragraph(next?.description),btn('Apri Roadmap',()=>{selected=next?.date;switchTab('giornata')},'primary'))};
    const classicNext=nextCard();classicNext.classList.add('classic-weather-next');
    const eleganceNext=nextCard();eleganceNext.classList.add('elegance-extra');
    const budget=budgetSummary(m),timeline=plannedTimeline(m);budget.classList.add('elegance-extra');timeline.classList.add('elegance-extra');
@@ -1095,7 +1095,9 @@ const NextDoPersonal=(()=>{
    const timeline=el('div',{class:'travel-timeline'});root.append(timeline);
    for(const [i,e] of d.events.entries()){
     const b=m.bookings.find(x=>x.id===e.bid),g=m.guides.find(x=>x.id===e.gid);
-    timeline.append(card([e.time,e.title].filter(Boolean).join(' · '),paragraph([e.type,e.warning?'ATTENZIONE':'',e.details].filter(Boolean).join(' · ')),toolbar(...(b?bookingDocs(b).map(a=>doc(a.file,a.label)):[]),b&&navLink(b),...(b?.locations||[]).map(locationNav),b&&safeLink(b.source,'Fonte'),b&&safeLink(b.extraLink,b.extraLabel||'Link'),g&&doc(g.doc,'PDF guida'),g&&btn('Guide',()=>{tab='guide';render(main)},'small'),btn('Modifica',()=>eventEdit(d,e,i),'small'))))
+    const docs=toolbar(...(b?bookingDocs(b).map(a=>doc(a.file,a.label)):[]),b&&safeLink(b.source,'Fonte'),b&&safeLink(b.extraLink,b.extraLabel||'Link'),g&&doc(g.doc,'PDF guida'),g&&btn('Guide',()=>{tab='guide';render(main)},'small'));
+    const fold=docs.childElementCount?el('details',{class:'roadmap-documents'},[el('summary',{text:'Documenti e guide'}),docs]):null;
+    timeline.append(card([e.time,e.title].filter(Boolean).join(' · '),paragraph([e.type,e.warning?'ATTENZIONE':'',e.details].filter(Boolean).join(' · ')),...(b?.locations||[]).map(locationLine),toolbar(b&&!(b.locations||[]).length&&navLink(b),btn('Modifica',()=>eventEdit(d,e,i),'small')),fold))
    }
    const checks=card('Checklist');for(const [i,c] of d.checks.entries()){
     const cb=el('input',{type:'checkbox',checked:(st.checks[d.date]||[]).includes(i)});cb.addEventListener('change',()=>save(t=>{const a=new Set(t.state.checks[d.date]||[]);cb.checked?a.add(i):a.delete(i);t.state.checks[d.date]=[...a]}).catch(report));checks.append(el('label',{class:'rowtask'},[cb,c]))
